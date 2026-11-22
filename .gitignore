@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Build (PyInstaller, Release)
+build/
+dist/
+*.spec
+*.exe
+*.zip
+
+# Laufzeit-Dateien, die nicht ins Repository gehoeren
+iodd_cache/
+*.log
+al15builder.json
+al15flowrestore.json
+uebersetzung_offen.txt
+AL15_Flow_Builder_*.html
+AL15_Flow_Builder_*.pdf
+NodeRED_Sicherung_*.json
+flows*.json
