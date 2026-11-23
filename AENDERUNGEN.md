@@ -2,6 +2,13 @@
 
 Neueste Version zuerst. Dieselbe Liste steht im Handbuch (Kapitel „Änderungen“) – englisch im Manual (chapter "Changes").
 
+## Version 2.3
+
+- Tooltips überall: rund 150 neue Beschreibungen für Knöpfe, Felder und Auswahlen in Hauptfenster, Wizard (auch die Schritt-Knöpfe), Seiten-Editor, Einstellungen, Lesemodus, In to Out und Stufenschalter – auch für wechselnde Texte wie „Port 3 (X3)“, „Eingang 4:“ oder „Meldungen (2)“
+- Tooltips auf den Spaltenköpfen der Listen, z. B. Lesen, Dashboard, Chart, Aufzeichnung, moneo, OPC UA, Wert, Einheit
+- „Hinweise …“ öffnet ein eigenes Fenster im ifm-Stil (dunkel, orange Kopfzeile, Überschriften, Aufzählungen) statt der Windows-Meldung. Darunter stehen automatisch die Beschreibungen aller Spalten, Felder und Knöpfe der Seite
+- Werteliste: ausführliche Hinweise – was Lesen, Dashboard und Chart bewirken, Chart im Detail (Zeitfenster, 120 Punkte, Mittelwert mit Min/Max-Band, nur im RAM) und dass ein Klick auf den Spaltenkopf alle sichtbaren Werte der Spalte umschaltet
+
 ## Version 2.2
 
 - Werteliste (① und Wizard): Lesen, Dashboard, Chart, Aufzeichnung, moneo und OPC UA zeigen echte Checkboxen – orange mit Haken = an, leer = aus, orange umrandet = „auto“ (wird gelesen, weil eine Ausgabe oder Funktion den Wert verwendet). Klick auf die Checkbox schaltet wie bisher

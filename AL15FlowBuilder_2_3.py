@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""AL15 Flow Builder 2.2
+"""AL15 Flow Builder 2.3
 
 Liest per REST /gettree die Datenstruktur eines ifm AL1590/AL1591 (IoT-Core)
 und erzeugt daraus fertige Node-RED-Flows:
@@ -44,7 +44,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 APP_TITLE = "AL15 Flow Builder"
-VERSION = "2.2"
+VERSION = "2.3"
 VERSION_FILE = VERSION.replace(".", "_")          # 2.0: Dateiname AL15FlowBuilder_2_0.py
 
 # --------------------------------------------------------------------------
@@ -21432,9 +21432,11 @@ _v1102_install()
 
 
 def _v1102_info_button(bar, text):
-    from tkinter import ttk, messagebox
+    """„Hinweise …“: 2.3 eigenes Fenster im ifm-Stil (statt Windows-Meldung) mit den Beschreibungen
+    aller Felder, Knoepfe und Spalten der Seite."""
+    from tkinter import ttk
     ttk.Button(bar, text=L("Hinweise …"),
-               command=lambda: messagebox.showinfo(L("Hinweise"), L(text), parent=bar.winfo_toplevel())
+               command=lambda: v23_info_window(bar.winfo_toplevel(), L("Hinweise"), L(text), scope=v23_scope(bar))
                ).pack(side="left", padx=(12, 0))
 
 
@@ -33876,8 +33878,7 @@ def v1222_matrix(parent, root, goals=None, height=16):
     ov = V22CheckOverlay(tv, [c for c in ids if c not in ("rate", "val", "unit")])   # 2.2: echte Checkboxen
     lbl = ttk.Label(bar, text="", style="Dim.TLabel")
     lbl.pack(side="left")
-    _v1102_info_button(bar, "Klick in eine Spalte schaltet um. „auto“ = wird gelesen, weil eine Ausgabe oder "
-                            "Funktion den Wert verwendet. moneo / OPC UA: keine Auswahl = Umfang aus Reiter ⑧ / ⑨.")
+    _v1102_info_button(bar, V23_MATRIX_INFO)                     # 2.3: ausfuehrliche Beschreibung der Spalten
 
     def st():
         return V55_STATE.get("st") or {}
@@ -41911,6 +41912,764 @@ handbook_changes("2.2", """
 """, """
 - Value list (① and wizard): Read, Dashboard, Chart, Recording, moneo and OPC UA show real check boxes – orange with tick = on, empty = off, orange outline = "auto" (read because an output or function uses the value). Clicking the check box toggles as before
 - Compose pages: changes in the properties apply at once, the button "Apply" is gone. Invalid entries (e.g. not a number, path already used) are shown in red below the fields and not applied
+""")
+
+
+
+# ==========================================================================
+#  2.3: Tooltips ueberall, Hinweisfenster im ifm-Stil mit Beschreibungen
+# ==========================================================================
+# 1. Rund 150 neue Tooltips (DE/EN) fuer Knoepfe, Felder und Auswahlen in
+#    Hauptfenster, Wizard, Seiten-Editor, Einstellungen, Lesemodus, In to Out,
+#    Stufenschalter; Muster fuer wechselnde Texte (Port 1 (X1), Eingang 3:,
+#    Wizard-Schritte, Meldungen (n), Prueflistenknopf).
+# 2. Tooltips auch auf Spaltenkoepfen von Listen (Lesen, Dashboard, Chart …).
+# 3. „Hinweise …“ oeffnet ein eigenes Fenster im ifm-Stil: Text mit
+#    Ueberschriften und Aufzaehlungen, darunter automatisch die Beschreibungen
+#    aller Spalten, Felder und Knoepfe der Seite (aus den Tooltips).
+# 4. Werteliste: ausfuehrliche Beschreibung (Lesen, Dashboard, Chart, auto,
+#    Klick auf den Spaltenkopf schaltet alle sichtbaren Werte um).
+V23_TIPS = (
+    # ---- Hauptfenster: Datei, Gerät, Leisten ----
+    ("? Handbuch", "Handbuch öffnen (auch mit F1).", "Open the manual (also with F1).", "intro"),
+    ("Komplette Konfiguration speichern", "Ganzes Projekt als Datei speichern: gettree, Auswahl, Funktionen, Dashboard, "
+     "Ausgaben und Takte.", "Save the whole project as a file: gettree, selection, functions, dashboard, outputs and rates.",
+     "files"),
+    ("Komplette Konfiguration öffnen", "Gespeichertes Projekt öffnen; ersetzt die aktuelle Auswahl.",
+     "Open a saved project; replaces the current selection.", "files"),
+    ("Einstellungen zurücksetzen", "Programmeinstellungen (Verbindung, Flow-Einstellungen) auf die Vorgaben zurücksetzen.",
+     "Reset the program settings (connection, flow settings) to the defaults.", "files"),
+    ("aus Datei / Log…", "gettree aus einer gespeicherten Datei oder einem Log laden – ohne Verbindung zum AL15.",
+     "Load the gettree from a saved file or a log – without connection to the AL15.", "workflow"),
+    ("IODDs", "IODD-Fenster: IODDs der angeschlossenen Geräte holen (IODDfinder), anzeigen und auf den AL15 übertragen.",
+     "IODD window: fetch IODDs of the connected devices (IODDfinder), show them and transfer them to the AL15.", "iodd"),
+    ("IODDs …", "IODD-Fenster: IODDs der angeschlossenen Geräte holen (IODDfinder), anzeigen und auf den AL15 übertragen.",
+     "IODD window: fetch IODDs of the connected devices (IODDfinder), show them and transfer them to the AL15.", "iodd"),
+    ("Prozessdaten lesen …", "Lesemodus je Port: roh (pdin, im Flow nach IODD decodiert) oder alle interpretiert; Takt je Port.",
+     "Read mode per port: raw (pdin, decoded in the flow per IODD) or all interpreted; rate per port.", "raw_mode"),
+    ("Parametersatz …", "Parameter eines Geräts lesen, als Datei speichern, mit dem Gerät vergleichen und zurückschreiben.",
+     "Read the parameters of a device, save them as a file, compare with the device and write them back.", "paramset"),
+    ("Gerätesatz …", "Kompletten Stand des AL15 sichern und übertragen: Master, Portkonfiguration und Parameter der Geräte.",
+     "Save and transfer the complete state of the AL15: master, port configuration and device parameters.", "geraetesatz"),
+    ("Wizard …", "Schritt für Schritt zum fertigen Projekt: Verbinden, Ziel, Funktionen, Werte, Dashboard, Takt, Node-RED, "
+     "Prüfliste und Übertragen.", "Step by step to the finished project: connect, goal, functions, values, dashboard, rate, "
+     "Node-RED, checklist and transfer.", "wizard"),
+    ("Meldungen", "Meldungen des Builders (Fehler, Hinweise, Ergebnisse) ein- oder ausklappen.",
+     "Expand or collapse the builder messages (errors, notes, results).", "ui112"),
+    ("Prüfliste", "Prüfliste öffnen: was vor dem Export noch fehlt oder auffällt; Klick auf einen Eintrag führt zur Stelle.",
+     "Open the checklist: what is still missing or noticeable before export; a click on an entry leads there.", "wizard"),
+    ("Sprache:", "Sprache der Oberfläche (auch per Flagge oben rechts).",
+     "Language of the user interface (also via the flag at the top right).", "intro"),
+    # ---- Werteliste / Filter ----
+    ("Takt [ms]:", "Ein gemeinsamer Takt für alles Zyklische: Lesen, Dashboard, Logik, Aufzeichnung (200 ms … 10 s). "
+     "Kürzer = aktueller, aber mehr Last auf dem AL15.", "One common rate for everything cyclic: reading, dashboard, logic, "
+     "recording (200 ms … 10 s). Shorter = more current, but more load on the AL15.", "rates"),
+    ("Sichtbare lesen", "Alle Werte, die nach Suche und Filter gerade sichtbar sind, lesen.",
+     "Read all values that are currently visible after search and filter.", "values1222"),
+    ("Sichtbare nicht lesen", "Alle gerade sichtbaren Werte nicht mehr lesen (Dashboard und Chart gehen mit aus).",
+     "Stop reading all currently visible values (dashboard and chart switch off as well).", "values1222"),
+    ("Port:", "Nur Werte dieses Ports zeigen.", "Show only values of this port.", "filter_lists"),
+    ("Art:", "Art des Werts: Prozessdaten Eingang (in), Ausgang (out), Parameter, Digital I/O, Berechnung, Logik. "
+     "Bei In to Out: digital oder analog.", "Kind of value: process data input (in), output (out), parameter, digital I/O, "
+     "calculation, logic. For In to Out: digital or analog.", "filter_lists"),
+    ("Sektion:", "Nur Werte aus diesem Bereich des Gerätebaums (z. B. Prozessdaten, Parameter-Menü).",
+     "Only values from this area of the device tree (e.g. process data, parameter menu).", "filter_lists"),
+    ("Funktion:", "Nur Werte dieser Funktion bzw. Untergruppe der IODD.",
+     "Only values of this function or sub-group of the IODD.", "filter_lists"),
+    ("Datentyp:", "Nur Werte dieses Datentyps (Zahl, Boolean, Text …).",
+     "Only values of this data type (number, boolean, text …).", "filter_lists"),
+    ("Einheit:", "Nur Werte mit dieser Einheit. Bei In to Out: Einheit des Ergebnisses.",
+     "Only values with this unit. For In to Out: unit of the result.", "filter_lists"),
+    ("Gruppe:", "Nur Werte dieser Gruppe des Gerätebaums.", "Only values of this group of the device tree.", "filter_lists"),
+    ("Untergruppe:", "Nur Werte dieser Untergruppe des Gerätebaums.", "Only values of this sub-group of the device tree.",
+     "filter_lists"),
+    ("nur IODD-interpretiert", "Nur Werte zeigen, die der IoT-Core nach IODD interpretiert (physikalische Werte).",
+     "Show only values the IoT core interprets per IODD (physical values).", "filter_lists"),
+    # ---- ③ Digital I/O, ④/⑤ ----
+    ("Port n (Xn)", "Digital I/O für diesen Port erzeugen (Pin 2 / Pin 4 als DI bzw. DO, je nach Portmodus).",
+     "Generate digital I/O for this port (pin 2 / pin 4 as DI or DO, depending on the port mode).", "dio"),
+    ("Bearbeiten", "Markierten Eintrag bearbeiten (auch Doppelklick).", "Edit the selected entry (also double-click).", "calc"),
+    ("Löschen", "Markierte Einträge löschen.", "Delete the selected entries.", "calc"),
+    ("Logik-Pfad:", "Hier liegen die Logikergebnisse in Node-RED: global.AL15.Logic.<Name>.",
+     "This is where the logic results are stored in Node-RED: global.AL15.Logic.<name>.", "calc"),
+    ("Modus:", "Betriebsart des Bausteins (z. B. Hysterese: high = EIN oberhalb, low = EIN unterhalb).",
+     "Operating mode of the block (e.g. hysteresis: high = ON above, low = ON below).", "calc"),
+    # ---- ⑥ Dashboard ----
+    ("Titel:", "Titel des Dashboards (oben im Menü und im Browser-Tab).",
+     "Title of the dashboard (at the top of the menu and in the browser tab).", "dash"),
+    ("Pfad:", "Adresse im Browser: Dashboard bzw. Seite, z. B. /dashboard oder /halle-1.",
+     "Address in the browser: dashboard or page, e.g. /dashboard or /hall-1.", "dash"),
+    ("System- und Portübersicht", "Standardseite mit Status von Master und allen Ports.",
+     "Standard page with the status of the master and all ports.", "dash"),
+    ("Portseiten (Prozessdaten)", "Je Port eine Standardseite /port<n> mit den Prozesswerten (Auswahl unter „Werte – "
+     "Anzeige und Chart“).", "One standard page /port<n> per port with the process values (selection under \"Values – "
+     "display and chart\").", "dash_values"),
+    ("Parameterseite (je Port ein Abschnitt)", "Standardseite /param: Parameter lesen und schreiben, je Port ein Abschnitt.",
+     "Standard page /param: read and write parameters, one section per port.", "dash_pages"),
+    ("Performance", "Standardseite /performance: CPU, Last, RAM und Speicher des AL15.",
+     "Standard page /performance: CPU, load, RAM and storage of the AL15.", "performance_page"),
+    ("Chart-Zeitfenster:", "Zeitfenster aller Charts auf den Standardseiten: 1 min, 5 min, 15 min oder 1 h. 120 Punkte, "
+     "Linie = Mittelwert, Band = Min/Max.", "Time window of all charts on the standard pages: 1 min, 5 min, 15 min or 1 h. "
+     "120 points, line = mean, band = min/max.", "dash_values"),
+    ("Alle anzeigen", "Alle Werte wieder auf den Standardseiten anzeigen.", "Show all values on the standard pages again.",
+     "dash_values"),
+    ("Charts aus", "Bei allen Werten den Chart ausschalten; die Anzeige bleibt.", "Switch off the chart for all values; "
+     "the display stays.", "dash_values"),
+    ("Sichtbare anzeigen", "Alle gerade sichtbaren Werte auf den Standardseiten anzeigen.",
+     "Show all currently visible values on the standard pages.", "dash_values"),
+    ("Sichtbare ausblenden", "Alle gerade sichtbaren Werte auf den Standardseiten ausblenden (sie werden weiter gelesen).",
+     "Hide all currently visible values on the standard pages (they are still read).", "dash_values"),
+    ("Seiten zusammenstellen …", "Editor für freie Dashboard-Seiten: Werte per Drag & Drop, 14 Anzeige- und Bedienelemente, "
+     "Live-Vorschau.", "Editor for free dashboard pages: values by drag & drop, 14 display and control elements, live preview.",
+     "dash_pages"),
+    # ---- ⑦ Aufzeichnung ----
+    ("Server:", "Name oder IP des FTP/FTPS/SFTP-Servers für den Upload der CSV-Dateien.",
+     "Name or IP of the FTP/FTPS/SFTP server for uploading the CSV files.", "recording"),
+    ("Zielverzeichnis:", "Ordner auf dem Server, in den die CSV-Dateien geladen werden.",
+     "Folder on the server the CSV files are uploaded to.", "recording"),
+    ("FTP-Benutzer:", "Benutzer am Upload-Server (alternativ Umgebungsvariable AL15_FTP_USER in Node-RED).",
+     "User on the upload server (alternatively environment variable AL15_FTP_USER in Node-RED).", "recording"),
+    ("FTP-Passwort:", "Das Passwort steht nicht in den Flows: Node-RED liest es aus AL15_FTP_PASS (beim Übertragen setzbar).",
+     "The password is not in the flows: Node-RED reads it from AL15_FTP_PASS (can be set when transferring).", "recording"),
+    ("SSH-Key (optional):", "Pfad zum privaten SSH-Schlüssel für SFTP auf dem System, auf dem Node-RED läuft.",
+     "Path to the private SSH key for SFTP on the system Node-RED runs on.", "recording_os"),
+    ("Dateipräfix:", "Anfang der CSV-Dateinamen, z. B. AL15_ → AL15_<Datum>_<Zeit>.csv.",
+     "Start of the CSV file names, e.g. AL15_ → AL15_<date>_<time>.csv.", "recording"),
+    ("Temp-Datei:", "Zwischendatei auf dem Node-RED-System, aus der hochgeladen wird.",
+     "Temporary file on the Node-RED system that is uploaded.", "recording_os"),
+    ("Max. Zeilen im RAM:", "Höchstzahl Zeilen im Puffer bis zum Upload; bei Überlauf fallen die ältesten weg. Der Puffer "
+     "liegt im RAM des AL15.", "Maximum number of rows in the buffer until the upload; on overflow the oldest are dropped. "
+     "The buffer is in the RAM of the AL15.", "recording"),
+    # ---- Wizard ----
+    ("Wizard: Verbinden", "AL15 verbinden und gettree lesen.", "Connect the AL15 and read the gettree.", "wizard"),
+    ("Wizard: Ziel", "Was erzeugt werden soll: Dashboard, Aufzeichnung, moneo, OPC UA.",
+     "What should be generated: dashboard, recording, moneo, OPC UA.", "wizard"),
+    ("Wizard: Funktionen", "Berechnungen und Logik anlegen (optional).", "Create calculations and logic (optional).",
+     "wizard"),
+    ("Wizard: Werte", "Werte zum Lesen, für Dashboard, Chart und Ausgaben wählen.",
+     "Choose values to read, for dashboard, chart and outputs.", "wizard"),
+    ("Wizard: Parameter", "Azyklische Parameter wählen, die gelesen bzw. geschrieben werden.",
+     "Choose acyclic parameters that are read or written.", "wizard"),
+    ("Wizard: Dashboard", "Standardseiten wählen und freie Seiten zusammenstellen.",
+     "Choose standard pages and compose free pages.", "wizard"),
+    ("Wizard: Ausgaben", "Aufzeichnung, moneo und OPC UA einstellen.", "Set up recording, moneo and OPC UA.", "wizard"),
+    ("Wizard: Takt", "Gemeinsamen Takt festlegen und die Last auf dem AL15 abschätzen.",
+     "Set the common rate and estimate the load on the AL15.", "wizard"),
+    ("Wizard: Node-RED", "Flow-Einstellungen: Aufbau, Ziel, Kommunikation, Zugangsdaten.",
+     "Flow settings: structure, target, communication, credentials.", "wizard"),
+    ("Wizard: Prüfliste und Übertragen", "Prüfliste ansehen, Flows exportieren oder direkt auf den AL15 übertragen.",
+     "View the checklist, export the flows or transfer them directly to the AL15.", "wizard"),
+    ("Dashboard 2.0", "Dashboard-Flows erzeugen (Reiter ⑥); braucht @flowfuse/node-red-dashboard in Node-RED.",
+     "Generate dashboard flows (tab ⑥); requires @flowfuse/node-red-dashboard in Node-RED.", "dash"),
+    ("Aufzeichnung (CSV per FTP/SFTP)", "Aufzeichnungs-Flows erzeugen (Reiter ⑦).", "Generate recording flows (tab ⑦).",
+     "recording"),
+    ("moneo (IoT-Core-Agent)", "Werte an moneo liefern (Reiter ⑧).", "Deliver values to moneo (tab ⑧).", "moneo"),
+    ("OPC UA (Node-RED als Server)", "OPC-UA-Server in Node-RED erzeugen (Reiter ⑨).",
+     "Generate an OPC UA server in Node-RED (tab ⑨).", "opcua"),
+    ("Weiter", "Zum nächsten Schritt.", "To the next step.", "wizard"),
+    ("Zurück", "Zum vorherigen Schritt.", "To the previous step.", "wizard"),
+    ("Fertig", "Wizard schließen; alle Einstellungen bleiben übernommen.", "Close the wizard; all settings are kept.",
+     "wizard"),
+    ("Abbrechen (Änderungen verwerfen)", "Wizard schließen und alle Änderungen seit dem Öffnen verwerfen.",
+     "Close the wizard and discard all changes since it was opened.", "wizard"),
+    ("Reiter öffnen", "Den zugehörigen Reiter im Hauptfenster öffnen (mehr Einstellungen).",
+     "Open the matching tab in the main window (more settings).", "wizard"),
+    ("gettree neu laden", "Datenstruktur des AL15 erneut lesen (nach Gerätetausch, neuer IODD oder Portmodus).",
+     "Read the data structure of the AL15 again (after device replacement, new IODD or port mode).", "workflow"),
+    ("Einstellungen für Flows …", "Aufbau, Node-RED-Ziel, Kommunikation, Watchdog und ISDU der erzeugten Flows.",
+     "Structure, Node-RED target, communication, watchdog and ISDU of the generated flows.", "ui1121"),
+    # ---- Einstellungen / Lesemodus ----
+    ("ISDU: Data Storage aktualisieren (ParamDownloadStore)", "Nach dem Schreiben von Parametern ParamDownloadStore senden, "
+     "damit der Master die Parameter im Data Storage sichert (beim Gerätetausch automatisch zurück).",
+     "Send ParamDownloadStore after writing parameters so the master saves them in the data storage (restored "
+     "automatically on device replacement).", "param"),
+    ("Prüfen", "HTTP-Server des AL15 prüfen: welcher Port, ob TLS aktiv ist und ob Zugangsdaten nötig sind.",
+     "Check the HTTP servers of the AL15: which port, whether TLS is active and whether credentials are needed.",
+     "http_server0"),
+    ("Roh (pdin)", "Prozessdaten als Rohdaten (pdin) lesen und im Flow nach IODD decodieren – ein Request für alle Werte "
+     "des Ports.", "Read process data as raw data (pdin) and decode it in the flow per IODD – one request for all values of "
+     "the port.", "raw_mode"),
+    ("Alle interpretiert", "Jeden Wert einzeln interpretiert vom IoT-Core lesen (pdin_interpreted).",
+     "Read every value individually interpreted by the IoT core (pdin_interpreted).", "raw_mode"),
+    ("roh", "Markierten Port auf Rohdaten (pdin) umstellen.", "Switch the selected port to raw data (pdin).", "raw_mode"),
+    ("interpretiert", "Markierten Port auf interpretierte Werte umstellen.", "Switch the selected port to interpreted values.",
+     "raw_mode"),
+    ("Modus markierter Port:", "Lesemodus des markierten Ports: roh oder interpretiert.",
+     "Read mode of the selected port: raw or interpreted.", "raw_mode"),
+    ("Takt markierter Port [ms]:", "Eigener Takt für den markierten Port.", "Own rate for the selected port.", "rates"),
+    ("Takt alle Ports [ms]:", "Takt für alle Ports auf einmal setzen.", "Set the rate for all ports at once.", "rates"),
+    ("Auf alle Ports", "Takt aus „Takt alle Ports“ auf alle Ports übertragen.",
+     "Apply the rate from \"Rate all ports\" to all ports.", "rates"),
+    ("Alle Werte der Roh-Ports nach global.AL15 übernehmen", "Bei Ports im Rohmodus alle decodierten Werte in global.AL15 "
+     "ablegen, nicht nur die ausgewählten.", "For ports in raw mode store all decoded values in global.AL15, not only "
+     "the selected ones.", "raw_mode"),
+    ("Nach dem Laden nicht mehr fragen", "Dieses Fenster nach dem Lesen des gettree nicht mehr automatisch öffnen.",
+     "Do not open this window automatically any more after reading the gettree.", "raw_mode"),
+    ("IODDs vom IODDfinder laden …", "Fehlende IODDs aus dem IODDfinder holen (Internet nötig).",
+     "Fetch missing IODDs from the IODDfinder (internet required).", "iodd"),
+    ("Neu prüfen", "Prüfen, welche Ports roh gelesen werden können (IODD vorhanden, Länge passt).",
+     "Check which ports can be read raw (IODD available, length matches).", "raw_mode"),
+    # ---- Seiten-Editor ----
+    ("+ Seite", "Neue freie Dashboard-Seite mit einem Abschnitt anlegen.", "Create a new free dashboard page with one section.",
+     "dash_pages"),
+    ("+ Abschnitt", "Neuen Abschnitt in der markierten Seite anlegen (hinter dem markierten Abschnitt).",
+     "Create a new section in the selected page (after the selected section).", "dash_pages"),
+    ("Vorlage je Port", "Für angekreuzte Ports (und Digital I/O, Berechnungen, Logik) je eine fertige Seite anhängen.",
+     "Append a ready-made page for each ticked port (and digital I/O, calculations, logic).", "dash_pages"),
+    ("→ hinzufügen", "In der Werteliste markierte Werte zum markierten Abschnitt hinzufügen (auch Doppelklick oder Ziehen).",
+     "Add the values selected in the value list to the selected section (also double-click or drag).", "dash_pages"),
+    ("+ markierte", "In der Werteliste markierte Werte als weitere Reihen (Mehrfach-Chart) bzw. Zeilen (Tabelle) hinzufügen.",
+     "Add the values selected in the value list as further series (multi chart) or rows (table).", "dash_pages"),
+    ("Entfernen", "Markierte weitere Werte aus Mehrfach-Chart bzw. Tabelle entfernen.",
+     "Remove the selected further values from the multi chart or table.", "dash_pages"),
+    ("Schließen", "Fenster schließen; Änderungen sind bereits übernommen.", "Close the window; changes are already applied.",
+     "dash_pages"),
+    ("Name:", "Name des Eintrags (Seite, Abschnitt oder Baustein).", "Name of the entry (page, section or block).",
+     "dash_pages"),
+    ("Icon:", "Symbol der Seite im Dashboard-Menü (Material-Design-Name, z. B. gauge).",
+     "Icon of the page in the dashboard menu (Material Design name, e.g. gauge).", "dash_pages"),
+    ("Bezeichnung:", "Text über dem Wert im Dashboard; leer = Name aus dem Gerät.",
+     "Text above the value in the dashboard; empty = name from the device.", "dash_pages"),
+    ("Anzeige:", "Darstellung des Werts: 9 Anzeigen und 5 Bedienelemente – die Vorschau zeigt das Ergebnis.",
+     "Presentation of the value: 9 displays and 5 controls – the preview shows the result.", "dash_pages"),
+    ("Min:", "Untere Grenze der Skala (Balken, Rundinstrument, Schieber); vorbelegt aus der IODD.",
+     "Lower end of the scale (bar, gauge, slider); preset from the IODD.", "dash_pages"),
+    ("Max:", "Obere Grenze der Skala (Balken, Rundinstrument, Schieber); vorbelegt aus der IODD.",
+     "Upper end of the scale (bar, gauge, slider); preset from the IODD.", "dash_pages"),
+    ("Warnung unten:", "Ab hier (und darunter) gelb.", "Yellow from here (and below).", "dash_pages"),
+    ("Warnung oben:", "Ab hier (und darüber) gelb.", "Yellow from here (and above).", "dash_pages"),
+    ("Alarm unten:", "Ab hier (und darunter) rot.", "Red from here (and below).", "dash_pages"),
+    ("Alarm oben:", "Ab hier (und darüber) rot.", "Red from here (and above).", "dash_pages"),
+    ("Texte:", "Wert → Text für den Statustext, z. B. 0=Aus; 1=Ein; 2=Wartung|warn (Stufe nach |: ok, warn, alarm).",
+     "Value → text for the status text, e.g. 0=Off; 1=On; 2=Maintenance|warn (level after |: ok, warn, alarm).",
+     "dash_pages"),
+    ("Farbe bei EIN:", "Farbe der LED bei EIN: grün, gelb oder rot.", "Colour of the LED at ON: green, yellow or red.",
+     "dash_pages"),
+    ("Chart-Zeit [min]:", "Zeitfenster des Verlaufs nur für diesen Wert (0,5 … 1440 min); leer = Chart-Zeitfenster aus "
+     "Reiter ⑥.", "Time window of the trend for this value only (0.5 … 1440 min); empty = chart time window from tab ⑥.",
+     "dash_pages"),
+    ("Chart-Größe:", "klein = Kachel doppelt breit, Chart rechts; groß = über die ganze Breite mit hohem Chart.",
+     "small = tile double width, chart on the right; large = full width with a tall chart.", "dash_pages"),
+    ("Taster-Zeit [ms]:", "Wie lange der Taster EIN schreibt, bevor er wieder AUS schreibt (50 … 60000 ms).",
+     "How long the push button writes ON before it writes OFF again (50 … 60000 ms).", "dash_pages"),
+    ("Schrittweite:", "Schritt für Eingabe und Schieber; leer = aus der IODD.", "Step for input and slider; empty = from "
+     "the IODD.", "dash_pages"),
+    ("Weitere Werte:", "Zusätzliche Reihen im Mehrfach-Chart bzw. Zeilen in der Tabelle; Werte aus der Liste darauf ziehen "
+     "oder „+ markierte“.", "Additional series in the multi chart or rows in the table; drag values from the list onto it "
+     "or \"+ selected\".", "dash_pages"),
+    ("Mehrfach-Chart Nr.:", "Mehrfach-Charts mit derselben Nummer auf der Seite werden zu einem Chart; ohne Nummer alle "
+     "eines Abschnitts.", "Multi charts with the same number on the page become one chart; without number all of a section.",
+     "dash_pages"),
+    # ---- In to Out / Stufenschalter ----
+    ("Eingang n:", "Quelle für diesen Eingang: DI, DO, Logikwert oder Zahl (≠ 0 = EIN); NICHT kehrt ihn um.",
+     "Source for this input: DI, DO, logic value or number (≠ 0 = ON); NOT inverts it.", "inout"),
+    ("NICHT", "Eingang umkehren (EIN wird AUS und umgekehrt).", "Invert the input (ON becomes OFF and vice versa).", "inout"),
+    ("digital (UND / ODER)", "Eingänge mit OR / AND / XOR und Klammern verknüpfen und auf einen Ausgang schreiben.",
+     "Combine inputs with OR / AND / XOR and brackets and write to an output.", "inout"),
+    ("analog (Zahl skalieren)", "Eine Zahl linear von In min…max auf Out min…max umrechnen und schreiben.",
+     "Convert a number linearly from In min…max to Out min…max and write it.", "inout"),
+    ("Quelle (Zahl):", "Zahlenwert, der skaliert wird (z. B. Füllstand).", "Number that is scaled (e.g. level).", "inout"),
+    ("Ziel:", "Wohin geschrieben wird: DO, pdout oder Parameter.", "Where it is written: DO, pdout or parameter.", "inout"),
+    ("Ziel bei EIN:", "Wert, der bei EIN geschrieben wird (nothing = nichts schreiben).",
+     "Value written at ON (nothing = do not write).", "inout"),
+    ("Ziel bei AUS:", "Wert, der bei AUS geschrieben wird (nothing = nichts schreiben).",
+     "Value written at OFF (nothing = do not write).", "inout"),
+    ("Vorschlag:", "Fertige Bereiche: IODD-Grenzen, 0…100 %, 4…20 mA, 0…10 V, LED 0…10, invertiert.",
+     "Ready-made ranges: IODD limits, 0…100 %, 4…20 mA, 0…10 V, LED 0…10, inverted.", "inout"),
+    ("In min:", "Eingangswert, der Out min ergibt.", "Input value that gives Out min.", "inout"),
+    ("In max:", "Eingangswert, der Out max ergibt.", "Input value that gives Out max.", "inout"),
+    ("Out min:", "Ausgangswert bei In min.", "Output value at In min.", "inout"),
+    ("Out max:", "Ausgangswert bei In max.", "Output value at In max.", "inout"),
+    ("Nachkommastellen:", "Auf so viele Stellen runden (0 = ganze Zahl, z. B. LED-Segmente).",
+     "Round to this many decimals (0 = integer, e.g. LED segments).", "inout"),
+    ("In-Grenzen aus IODD", "In min/max aus der IODD der Quelle übernehmen.", "Take In min/max from the IODD of the source.",
+     "inout"),
+    ("Out-Grenzen aus IODD", "Out min/max (und Nachkommastellen, Einheit) aus der IODD des Ziels übernehmen.",
+     "Take Out min/max (and decimals, unit) from the IODD of the target.", "inout"),
+    ("Out umkehren (max ↔ min)", "Out min und Out max tauschen (invertierte Ausgabe).",
+     "Swap Out min and Out max (inverted output).", "inout"),
+    ("auf Out min…max begrenzen", "Ergebnis nie kleiner als Out min bzw. größer als Out max.",
+     "Result never below Out min or above Out max.", "inout"),
+    ("Quelle:", "Messwert, der ausgewertet wird.", "Measured value that is evaluated.", "levels"),
+    ("Hysterese:", "Rückschaltabstand: eine Stufe wird erst verlassen, wenn der Wert die Grenze um diesen Betrag "
+     "über- bzw. unterschreitet.", "Switch-back distance: a level is only left when the value exceeds or falls below the "
+     "limit by this amount.", "levels"),
+    ("Ziel n:", "Was je Bereich geschaltet wird (DO, pdout oder Parameter); Werte in der Tabelle darunter.",
+     "What is switched per range (DO, pdout or parameter); values in the table below.", "levels"),
+    ("Abbrechen", "Fenster schließen, ohne Änderungen zu übernehmen.", "Close the window without applying changes.",
+     "workflow"),
+    ("Übernehmen", "Änderungen übernehmen und Fenster schließen.", "Apply the changes and close the window.", "workflow"),
+)
+V1122_TIPS = V1122_TIPS + tuple((k, de, ch) for k, de, _en, ch in V23_TIPS)
+_v1219_tr(dict((de, en) for _k, de, en, _ch in V23_TIPS))
+_v1219_tr({"? Handbuch": "? Manual", "Port n (Xn)": "Port n (Xn)", "Eingang n:": "Input n:", "Ziel n:": "Target n:",
+           "Wizard: Verbinden": "Wizard: Connect", "Wizard: Ziel": "Wizard: Goal",
+           "Wizard: Funktionen": "Wizard: Functions", "Wizard: Werte": "Wizard: Values",
+           "Wizard: Parameter": "Wizard: Parameters", "Wizard: Dashboard": "Wizard: Dashboard",
+           "Wizard: Takt": "Wizard: Rate", "Wizard: Node-RED": "Wizard: Node-RED", "Wizard: Ausgaben": "Wizard: Outputs",
+           "Wizard: Prüfliste und Übertragen": "Wizard: Checklist and transfer"})
+
+# Wechselnde Texte -> Schluessel (deutsch, englisch)
+V23_TIP_RX = (
+    (r"^Port \d+ \(X\d+\)$", r"^Port \d+ \(X\d+\)$", "Port n (Xn)"),
+    (r"^Eingang \d+:$", r"^Input \d+:$", "Eingang n:"),
+    (r"^Ziel \d+:$", r"^Target \d+:$", "Ziel n:"),
+    (r"^Reiter öffnen\b", r"^Open tab\b", "Reiter öffnen"),
+    (r"^[▸▾▴▶▼]?\s*Meldungen\b", r"^[▸▾▴▶▼]?\s*Messages\b", "Meldungen"),
+    (r"^(⚠\s*)?Prüfliste\b", r"^(⚠\s*)?Checklist\b", "Prüfliste"),
+    (r"^\?\s*Handbuch$", r"^\?\s*Manual$", "? Handbuch"),
+)
+
+
+def _v1122_match__v23(_next, text):
+    k = _next(text)
+    if k is not None:
+        return k
+    t = str(text or "").strip()
+    m_ = re.match(r"^\d{1,2}\s+(.+)$", t)                      # Wizard-Schritte "3  Werte"
+    if m_:
+        name = m_.group(1).strip()
+        for _k, title in tuple(V1222_STEPS) + (("params", "Parameter"),):
+            if name == L(title):
+                return "Wizard: " + title
+    for de, en, key in V23_TIP_RX:
+        if re.match(en if LANG == "en" else de, t):
+            return key
+    return None
+
+
+v1122_match = compose_layers(v1122_match, [_v1122_match__v23], 'v1122_match')
+
+# ---- Spaltenkoepfe ----------------------------------------------------------------
+V23_HEAD_TIPS = (
+    ("Lesen", "Wert zyklisch vom AL15 lesen (nach global.AL15). Voraussetzung für Dashboard, Chart und Ausgaben. "
+     "„auto“ = wird gelesen, weil eine Ausgabe oder Funktion ihn braucht. Klick auf den Spaltenkopf: alle sichtbaren "
+     "Werte an/aus.", "Read the value cyclically from the AL15 (to global.AL15). Required for dashboard, chart and outputs. "
+     "\"auto\" = read because an output or function needs it. Click on the column header: all visible values on/off."),
+    ("Dashboard", "Wert als Kachel auf seiner Standardseite (/port<n>, /dio, /calc, /logic, Parameterseite). Schaltet "
+     "Lesen mit ein. Klick auf den Spaltenkopf: alle sichtbaren Werte an/aus.", "Value as a tile on its standard page "
+     "(/port<n>, /dio, /calc, /logic, parameter page). Switches reading on as well. Click on the column header: all "
+     "visible values on/off."),
+    ("Chart", "Zusätzlich ein Verlauf neben der Kachel auf der Standardseite (Kachel doppelt breit). Zeitfenster "
+     "1 min … 1 h (Reiter ⑥), Linie = Mittelwert, Band = Min/Max, EIN/AUS als Stufe. Nur im RAM: nach Deploy oder "
+     "Neustart neu. Schaltet Dashboard und Lesen mit ein. Klick auf den Spaltenkopf: alle sichtbaren Werte an/aus.",
+     "Additionally a trend next to the tile on the standard page (tile double width). Time window 1 min … 1 h (tab ⑥), "
+     "line = mean, band = min/max, ON/OFF as steps. Only in RAM: starts anew after deploy or restart. Switches dashboard "
+     "and reading on as well. Click on the column header: all visible values on/off."),
+    ("Aufzeichnung", "Wert in die CSV-Aufzeichnung (Reiter ⑦) aufnehmen. Klick auf den Spaltenkopf: alle sichtbaren an/aus.",
+     "Include the value in the CSV recording (tab ⑦). Click on the column header: all visible on/off."),
+    ("moneo", "Wert an moneo liefern (Reiter ⑧); keine Auswahl = Umfang aus Reiter ⑧. Klick auf den Spaltenkopf: alle "
+     "sichtbaren an/aus.", "Deliver the value to moneo (tab ⑧); no selection = scope from tab ⑧. Click on the column "
+     "header: all visible on/off."),
+    ("OPC UA", "Wert im OPC-UA-Server anbieten (Reiter ⑨); keine Auswahl = Umfang aus Reiter ⑨. Klick auf den "
+     "Spaltenkopf: alle sichtbaren an/aus.", "Offer the value in the OPC UA server (tab ⑨); no selection = scope from "
+     "tab ⑨. Click on the column header: all visible on/off."),
+    ("Wert", "Name des Werts: Port · Art (in, out, par) · Bezeichnung aus der IODD.",
+     "Name of the value: port · kind (in, out, par) · name from the IODD."),
+    ("Einheit", "Physikalische Einheit aus der IODD.", "Physical unit from the IODD."),
+    ("Takt", "Wie oft der Wert gelesen wird.", "How often the value is read."),
+    ("Anzeige", "Darstellung im Dashboard (Kachel, Chart, Rundinstrument …).", "Presentation in the dashboard (tile, "
+     "chart, gauge …)."),
+    ("Pfad / Quelle", "Adresse der Seite bzw. Herkunft des Werts.", "Address of the page or origin of the value."),
+    ("Port", "IO-Link-Port des AL15 (X1 … X8).", "IO-Link port of the AL15 (X1 … X8)."),
+    ("Art", "in = Prozessdaten Eingang, out = Ausgang, par = Parameter.", "in = process data input, out = output, "
+     "par = parameter."),
+    ("Datentyp", "Datentyp laut IODD bzw. IoT-Core.", "Data type according to the IODD or IoT core."),
+    ("Funktion", "Funktion bzw. Untergruppe in der IODD.", "Function or sub-group in the IODD."),
+    ("Zugriff", "r = nur lesen, w = nur schreiben, rw = lesen und schreiben.", "r = read only, w = write only, "
+     "rw = read and write."),
+    ("Index", "ISDU-Index des Parameters.", "ISDU index of the parameter."),
+    ("Sub", "ISDU-Subindex des Parameters.", "ISDU subindex of the parameter."),
+    ("Datenpunkt", "Adresse im gettree des AL15.", "Address in the gettree of the AL15."),
+    ("☑", "Angehakt = wird verwendet; Klick schaltet um, Klick auf den Spaltenkopf alle sichtbaren.",
+     "Ticked = used; a click toggles, a click on the column header all visible."),
+    ("Typ", "Art des Bausteins.", "Kind of block."),
+    ("Name", "Name des Eintrags.", "Name of the entry."),
+    ("Quelle / Eingänge", "Woher der Baustein seine Werte bekommt.", "Where the block gets its values from."),
+    ("Logik", "Was der Baustein berechnet.", "What the block computes."),
+    ("Ausgang / Werte", "Ergebnis bzw. Ziel und geschriebene Werte.", "Result or target and written values."),
+    ("Meldung", "Text der Meldung.", "Text of the message."),
+    ("Zeit", "Zeitpunkt.", "Point in time."),
+    ("Gerät", "Angeschlossenes IO-Link-Gerät.", "Connected IO-Link device."),
+    ("IODD", "Ob eine passende IODD vorhanden ist.", "Whether a matching IODD is available."),
+    ("Modus", "Lesemodus: roh (pdin) oder interpretiert.", "Read mode: raw (pdin) or interpreted."),
+    ("Prüfung", "Ergebnis der Prüfung für den Rohmodus.", "Result of the check for raw mode."),
+    ("Schritt", "Wizard-Schritt, in dem der Punkt behoben wird.", "Wizard step in which the item is fixed."),
+    ("Hinweise", "Was fehlt oder auffällt.", "What is missing or noticeable."),
+    ("Berechnung", "Formel bzw. Umrechnung des Bausteins.", "Formula or conversion of the block."),
+    ("Bereich / Werte", "Eingangs- und Ergebnisbereich bzw. die Ausgänge mit ihren Formeln.",
+     "Input and result range or the outputs with their formulas."),
+    ("Name / Ausgänge", "Name des Bausteins bzw. seiner Ausgänge.", "Name of the block or of its outputs."),
+    ("Gerät / Modus", "Gerät am Port bzw. Portmodus (IO-Link, DI, DO).", "Device on the port or port mode (IO-Link, DI, DO)."),
+    ("Interpretierte Werte", "Ob der IoT-Core für den Port interpretierte Werte liefert (IODD im Master vorhanden).",
+     "Whether the IoT core delivers interpreted values for the port (IODD present in the master)."),
+    ("Ordner", "Ordner im OPC-UA-Adressraum.", "Folder in the OPC UA address space."),
+    ("Parameter (Klartext)", "Name des Parameters aus der IODD.", "Name of the parameter from the IODD."),
+    ("pdin", "Prozessdaten-Eingang des Ports (Länge in Byte) laut Gerät bzw. IODD.",
+     "Process data input of the port (length in bytes) according to the device or IODD."),
+)
+_v1219_tr(dict((de, en) for _k, de, en in V23_HEAD_TIPS))
+
+
+def v23_head_tip(text):
+    """Spaltenkopf (sichtbarer Text) -> Beschreibung oder ''."""
+    t = str(text or "").strip()
+    for k, de, _en in V23_HEAD_TIPS:
+        if t == L(k).strip():
+            return L(de)
+    k = v1122_match(t)
+    if k is not None:
+        for kk, tip, _ch in V1122_TIPS:
+            if kk == k:
+                return L(tip)
+    return ""
+
+
+class V23HeadTip(object):
+    """Tooltip ueber den Spaltenkoepfen eines ttk.Treeview."""
+
+    def __init__(self, tv):
+        self.tv, self.tip, self.col = tv, None, None
+        tv.bind("<Motion>", self.motion, add="+")
+        tv.bind("<Leave>", lambda _e: self.hide(), add="+")
+        tv.bind("<ButtonPress>", lambda _e: self.hide(), add="+")
+
+    def motion(self, e):
+        try:
+            if self.tv.identify_region(e.x, e.y) != "heading":
+                self.hide()
+                return
+            col = self.tv.identify_column(e.x)
+            if col == self.col and self.tip is not None:
+                return
+            self.hide()
+            self.col = col
+            cid = self.tv.cget("columns")[int(col.lstrip("#")) - 1] if col not in ("#0", "") else "#0"
+            text = v23_head_tip(self.tv.heading(cid, "text"))
+            if text:
+                self.show(text, e.x_root + 12, e.y_root + 18)
+        except Exception:
+            self.hide()
+
+    def show(self, text, x, y):
+        import tkinter as tk
+        self.tip = tk.Toplevel(self.tv)
+        self.tip.wm_overrideredirect(True)
+        self.tip.wm_geometry("+%d+%d" % (x, y))
+        try:
+            self.tip.attributes("-topmost", True)            # nie hinter dem Fenster
+        except Exception:
+            _log_exc()
+        tk.Label(self.tip, text=text, justify="left", wraplength=420, background=IFM["bg_input"],
+                 foreground=IFM["fg"], relief="solid", borderwidth=1, padx=8, pady=5,
+                 font=("Segoe UI", 9)).pack()
+
+    def hide(self):
+        if self.tip is not None:
+            try:
+                self.tip.destroy()
+            except Exception:
+                _log_exc()
+        self.tip, self.col = None, None
+
+
+def _v1122_apply_tips__v23(_next, root):
+    n = _next(root)
+    for c in list(_v512_walk(root)):
+        try:
+            if c.winfo_class() == "Treeview" and not getattr(c, "_v23h", False):
+                c._v23h = V23HeadTip(c)
+                n += 1
+        except Exception:
+            continue
+    return n
+
+
+v1122_apply_tips = compose_layers(v1122_apply_tips, [_v1122_apply_tips__v23], 'v1122_apply_tips')
+
+# ---- Hinweisfenster im ifm-Stil ----------------------------------------------------
+V23_TX = {
+    "fields": "Felder und Knöpfe auf dieser Seite",
+    "cols": "Spalten der Listen",
+    "close": "Schließen",
+    "more": "Ausführlich im Handbuch (F1).",
+}
+_v1219_tr({V23_TX["fields"]: "Fields and buttons on this page", V23_TX["cols"]: "Columns of the lists",
+           V23_TX["more"]: "In detail in the manual (F1)."})
+
+V23_MATRIX_INFO = """## Was die Spalten bedeuten
+- Lesen: der Wert wird zyklisch vom AL15 gelesen und in global.AL15 abgelegt. Das ist die Voraussetzung für Dashboard, Chart und alle Ausgaben. „auto“ = wird gelesen, weil eine Ausgabe oder Funktion den Wert verwendet; ausschalten geht dann nur dort.
+- Dashboard: der Wert erscheint als Kachel auf seiner Standardseite (/port<n>, /dio, /calc, /logic bzw. Parameterseite). Auf freien Seiten (Seiten-Editor) wird die Anzeige je Element gewählt.
+- Chart: zusätzlich ein Verlauf direkt neben der Kachel auf der Standardseite; die Kachel wird dafür doppelt breit, auf schmalen Bildschirmen steht der Chart darunter.
+- Aufzeichnung, moneo, OPC UA: der Wert geht in die CSV-Aufzeichnung (⑦), an moneo (⑧) bzw. in den OPC-UA-Server (⑨). Bei moneo und OPC UA gilt: keine Auswahl = Umfang aus dem jeweiligen Reiter.
+- „·“ = für diesen Wert nicht möglich.
+
+## Chart im Detail
+- Zeitfenster für alle Charts der Standardseiten: 1 min, 5 min, 15 min oder 1 h (Reiter ⑥, „Chart-Zeitfenster“).
+- Das Fenster ist in 120 Punkte geteilt: Linie = Mittelwert, Band = Min/Max je Punkt; EIN/AUS-Werte als Stufe.
+- Abgetastet wird im Dashboard-Takt; ungültige oder veraltete Werte ergeben eine Lücke.
+- Der Verlauf liegt nur im RAM von Node-RED und beginnt nach Deploy oder Neustart neu. Für eine dauerhafte Aufzeichnung ⑦ Aufzeichnung verwenden.
+- Eigene Chart-Zeit je Wert, große Charts und Mehrfach-Charts gibt es auf freien Seiten (Seiten-Editor).
+
+## Klicken
+- Klick auf eine Checkbox schaltet diesen Wert um.
+- Dashboard oder Chart bei einem nicht gelesenen Wert: Lesen wird automatisch mit eingeschaltet (ohne gelesenen Wert gäbe es nichts anzuzeigen). Chart ein schaltet auch Dashboard ein; Dashboard aus schaltet den Chart aus.
+- Klick auf einen Spaltenkopf (Lesen, Dashboard, Chart, Aufzeichnung, moneo, OPC UA) schaltet alle gerade sichtbaren Werte dieser Spalte um: ist mindestens einer aus, werden alle eingeschaltet, sonst alle aus. Mit Suche und Filtern vorher eingrenzen, welche Werte betroffen sind.
+- Leertaste: Lesen für alle markierten Zeilen umschalten. „Sichtbare lesen“ / „Sichtbare nicht lesen“ / „Auswahl leeren“ wirken ebenfalls auf die sichtbaren bzw. alle Werte.
+
+## Takt
+- Ein gemeinsamer Takt für alles Zyklische (Feld „Takt [ms]“). Kürzer = aktueller, aber mehr Last auf dem AL15.
+"""
+_v1219_tr({V23_MATRIX_INFO: """## What the columns mean
+- Read: the value is read cyclically from the AL15 and stored in global.AL15. This is the precondition for dashboard, chart and all outputs. "auto" = read because an output or function uses the value; it can only be switched off there.
+- Dashboard: the value appears as a tile on its standard page (/port<n>, /dio, /calc, /logic or parameter page). On free pages (page editor) the display is chosen per element.
+- Chart: additionally a trend right next to the tile on the standard page; the tile becomes double width, on narrow screens the chart is below.
+- Recording, moneo, OPC UA: the value goes into the CSV recording (⑦), to moneo (⑧) or into the OPC UA server (⑨). For moneo and OPC UA: no selection = scope from the respective tab.
+- "·" = not possible for this value.
+
+## Chart in detail
+- Time window for all charts of the standard pages: 1 min, 5 min, 15 min or 1 h (tab ⑥, "Chart time window").
+- The window is divided into 120 points: line = mean, band = min/max per point; ON/OFF values as steps.
+- Sampling at the dashboard rate; invalid or stale values result in a gap.
+- The trend is only in the RAM of Node-RED and starts anew after deploy or restart. For a permanent recording use ⑦ Recording.
+- Own chart time per value, large charts and multi charts are available on free pages (page editor).
+
+## Clicking
+- A click on a check box toggles this value.
+- Dashboard or chart for a value that is not read: reading is switched on automatically (without a read value there would be nothing to show). Chart on also switches dashboard on; dashboard off switches the chart off.
+- A click on a column header (Read, Dashboard, Chart, Recording, moneo, OPC UA) toggles all currently visible values of this column: if at least one is off, all are switched on, otherwise all off. Use search and filters beforehand to limit which values are affected.
+- Space bar: toggle reading for all selected rows. "Read visible" / "Do not read visible" / "Clear selection" also act on the visible or all values.
+
+## Rate
+- One common rate for everything cyclic (field "Rate [ms]"). Shorter = more current, but more load on the AL15.
+"""})
+
+
+def v23_scope(widget):
+    """Bereich fuer die Feldbeschreibungen: Reiter (Kind eines Notebook) oder Fenster."""
+    w = widget
+    try:
+        while w is not None:
+            p = w.master
+            if p is None:
+                break
+            if p.winfo_class() == "TNotebook":
+                return w
+            if w.winfo_class() in ("Toplevel", "Tk"):
+                return w
+            w = p
+    except Exception:
+        _log_exc()
+    return widget.winfo_toplevel()
+
+
+def v23_scope_tips(scope):
+    """[(Abschnitt, Bezeichnung, Beschreibung)] fuer alle sichtbaren Felder/Knoepfe/Spalten im Bereich."""
+    out, seen = [], set()
+    vis = bool(scope.winfo_ismapped())                    # nur sichtbare Felder/Listen (versteckte alte Listen nicht)
+    for c in _v512_walk(scope):
+        try:
+            if vis and not c.winfo_ismapped():
+                continue
+            cls = c.winfo_class()
+            if cls == "Treeview":
+                for col in list(c.cget("columns")):
+                    t = str(c.heading(col, "text")).strip()
+                    d = v23_head_tip(t)
+                    if t and d and ("c", t) not in seen:
+                        seen.add(("c", t))
+                        out.append(("cols", t, d))
+                continue
+            if cls not in ("TLabel", "TCheckbutton", "TButton", "TRadiobutton"):
+                continue
+            t = str(c.cget("text")).strip()
+            k = v1122_match(t)
+            if k is None or ("f", k) in seen or t in (L("Hinweise …"),):
+                continue
+            seen.add(("f", k))
+            tip = next((L(tp) for kk, tp, _ch in V1122_TIPS if kk == k), "")
+            if tip:
+                out.append(("fields", t.rstrip(":").strip(), tip))
+        except Exception:
+            continue
+    return out
+
+
+def v23_info_blocks(text):
+    """Text -> [(art, inhalt)]: h = Ueberschrift, li = Aufzaehlung, p = Absatz."""
+    blocks, para = [], []
+
+    def flush():
+        if para:
+            blocks.append(("p", " ".join(para)))
+            del para[:]
+    for raw in str(text or "").split("\n"):
+        s = raw.strip()
+        if not s:
+            flush()
+        elif s.startswith("## "):
+            flush()
+            blocks.append(("h", s[3:].strip()))
+        elif s[:2] in ("- ", "• ", "* "):
+            flush()
+            blocks.append(("li", s[2:].strip()))
+        elif s.endswith(":") and len(s) <= 48 and not para:
+            flush()
+            blocks.append(("h", s.rstrip(":")))
+        else:
+            para.append(s)
+    flush()
+    return blocks
+
+
+def v23_info_window(parent, title, text, scope=None):
+    """Hinweisfenster im ifm-Stil: dunkel, orange Kopfzeile, Ueberschriften und Aufzaehlungen,
+    darunter die Beschreibungen aller Spalten, Felder und Knoepfe der Seite."""
+    import tkinter as tk
+    from tkinter import ttk
+    C = IFM
+    d = tk.Toplevel(parent)
+    d.title("%s – %s" % (APP_TITLE, title))
+    d.configure(bg=C["bg"])
+    d.transient(parent)
+    head = tk.Frame(d, background=C["accent"])
+    head.pack(fill="x")
+    tk.Label(head, text="ⓘ  " + title, background=C["accent"], foreground=C["fg_on_accent"],
+             font=("Segoe UI", 12, "bold"), padx=14, pady=8, anchor="w").pack(fill="x")
+    body = tk.Frame(d, background=C["bg"])
+    body.pack(fill="both", expand=True, padx=2, pady=2)
+    tx = tk.Text(body, wrap="word", background=C["bg"], foreground=C["fg"], relief="flat", borderwidth=0,
+                 padx=18, pady=12, font=("Segoe UI", 10), cursor="arrow", highlightthickness=0,
+                 selectbackground=C["accent_dk"], spacing1=2, spacing3=2, width=88, height=28)
+    sb = ttk.Scrollbar(body, orient="vertical", command=tx.yview)
+    tx.configure(yscrollcommand=sb.set)
+    sb.pack(side="right", fill="y")
+    tx.pack(side="left", fill="both", expand=True)
+    tx.tag_configure("h", foreground=C["accent"], font=("Segoe UI", 11, "bold"), spacing1=10, spacing3=4)
+    tx.tag_configure("li", lmargin1=8, lmargin2=24, spacing1=2)
+    tx.tag_configure("p", spacing1=4, spacing3=4)
+    tx.tag_configure("term", foreground=C["accent_lt"], font=("Segoe UI", 10, "bold"))
+    tx.tag_configure("dim", foreground=C["fg_dim"], font=("Segoe UI", 9))
+    tx.tag_configure("sep", foreground=C["border"])
+    for kind, val in v23_info_blocks(text):
+        if kind == "h":
+            tx.insert("end", val + "\n", "h")
+        elif kind == "li":
+            if ": " in val and len(val.split(": ", 1)[0].split()) <= 4:   # "Begriff: Erklaerung" hervorheben
+                term, rest = val.split(": ", 1)
+                tx.insert("end", "•  ", "li")
+                tx.insert("end", term + ": ", ("li", "term"))
+                tx.insert("end", rest + "\n", "li")
+            else:
+                tx.insert("end", "•  " + val + "\n", "li")
+        else:
+            tx.insert("end", val + "\n", "p")
+    items = v23_scope_tips(scope) if scope is not None else []
+    for sect in ("cols", "fields"):
+        rows = [(t, dsc) for s_, t, dsc in items if s_ == sect]
+        if not rows:
+            continue
+        tx.insert("end", "\n" + L(V23_TX[sect]) + "\n", "h")
+        for t, dsc in rows:
+            tx.insert("end", "•  ", "li")
+            tx.insert("end", t + ": ", ("li", "term"))
+            tx.insert("end", dsc.split("\n" + L("Handbuch (F1): %s").split("%s")[0])[0] + "\n", "li")
+    tx.insert("end", "\n" + L(V23_TX["more"]) + "\n", "dim")
+    tx.configure(state="disabled")
+    tx.bind("<MouseWheel>", lambda e: tx.yview_scroll(-1 if e.delta > 0 else 1, "units"))
+    bt = tk.Frame(d, background=C["bg"])
+    bt.pack(fill="x", padx=14, pady=(4, 12))
+    ttk.Button(bt, text=L(V23_TX["close"]), style="Accent.TButton", command=d.destroy).pack(side="right")
+    d.bind("<Escape>", lambda _e: d.destroy())
+    d.update_idletasks()
+    try:
+        sw, sh = d.winfo_screenwidth(), d.winfo_screenheight()
+        lines = int(tx.count("1.0", "end", "displaylines")[0]) if tx.count("1.0", "end", "displaylines") else 28
+        tx.configure(height=max(10, min(lines + 2, int((sh * 0.72) / 21))))
+        d.update_idletasks()
+        w, h = d.winfo_reqwidth(), d.winfo_reqheight()
+        px, py = parent.winfo_rootx(), parent.winfo_rooty()
+        x = px + max(0, (parent.winfo_width() - w) // 2)
+        y = py + max(0, (parent.winfo_height() - h) // 3)
+        d.geometry("+%d+%d" % (max(0, min(x, sw - w)), max(0, min(y, sh - h - 60))))
+        d.focus_force()
+    except Exception:
+        _log_exc()
+    return d
+
+
+def _selftest_v23():
+    import inspect
+    # Muster fuer wechselnde Texte
+    for t, k in (("Port 3 (X3)", "Port n (Xn)"), ("Eingang 4:", "Eingang n:"), ("Ziel 2:", "Ziel n:"),
+                 ("Reiter öffnen ⑥", "Reiter öffnen"), ("▸ Meldungen (3)", "Meldungen"),
+                 ("⚠ Prüfliste: 2 Hinweis(e)", "Prüfliste"), ("? Handbuch", "? Handbuch"),
+                 ("3  Werte", "Wizard: Werte"), ("8  Prüfliste und Übertragen", "Wizard: Prüfliste und Übertragen"),
+                 ("Chart-Zeit [min]:", "Chart-Zeit [min]:"), ("Takt [ms]:", "Takt [ms]:")):
+        assert v1122_match(t) == k, (t, v1122_match(t))
+    keys = set(k for k, _t, _c in V1122_TIPS)
+    assert len(keys) == len(V1122_TIPS), "doppelte Tooltip-Schluessel"
+    ids = set(c["id"] for c in HANDBOOK)
+    assert all(ch in ids for _k, _t, ch in V1122_TIPS), [ch for _k, _t, ch in V1122_TIPS if ch not in ids]
+    # Spaltenkoepfe
+    for h in ("Lesen", "Dashboard", "Chart", "Aufzeichnung", "moneo", "OPC UA", "Wert", "Einheit"):
+        assert v23_head_tip(h), h
+    assert "Spaltenkopf" in v23_head_tip("Chart") and "120" not in v23_head_tip("Lesen")
+    # Hinweistext der Werteliste und Aufbereitung
+    b = v23_info_blocks(V23_MATRIX_INFO)
+    hs = [x for k_, x in b if k_ == "h"]
+    assert hs[:2] == ["Was die Spalten bedeuten", "Chart im Detail"], hs
+    assert any("Spaltenkopf" in x for _k, x in b) and any(x.startswith("Chart:") for _k, x in b)
+    assert v23_info_blocks("Titel:\n- a\n- b\n\nText eins\nzwei") == [("h", "Titel"), ("li", "a"), ("li", "b"),
+                                                                       ("p", "Text eins zwei")]
+    assert "V23_MATRIX_INFO" in inspect.getsource(v1222_matrix)
+    assert "v23_info_window(" in inspect.getsource(_v1102_info_button)
+    # Fenster und Spalten-Tooltip (falls Anzeige vorhanden)
+    shown = None
+    try:
+        import tkinter as tk
+        from tkinter import ttk
+        r = tk.Tk()
+        r.geometry("600x300+-3000+-3000")
+        f = ttk.Frame(r)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text=L("Takt [ms]:")).pack()
+        ttk.Button(f, text=L("Sichtbare lesen")).pack()
+        tv = ttk.Treeview(f, columns=("read", "chart"), show="headings")
+        tv.heading("read", text=L("Lesen"))
+        tv.heading("chart", text=L("Chart"))
+        tv.pack()
+        r.update()
+        tips = v23_scope_tips(f)
+        assert [s for s, _t, _d in tips].count("cols") == 2 and [s for s, _t, _d in tips].count("fields") == 2, tips
+        w = v23_info_window(r, L("Hinweise"), L(V23_MATRIX_INFO), scope=f)
+        r.update()
+        txt = next(c for c in _v512_walk(w) if c.winfo_class() == "Text").get("1.0", "end")
+        shown = len(txt)
+        assert "Chart im Detail" in txt and L(V23_TX["cols"]) in txt and L(V23_TX["fields"]) in txt
+        r.destroy()
+    except Exception as ex:
+        if "display" not in str(ex).lower():
+            raise
+    for x in list(V23_TX.values()) + [V23_MATRIX_INFO] + [de for _k, de, _e in V23_HEAD_TIPS] + \
+            [de for _k, de, _e, _c in V23_TIPS]:
+        assert x in EN, x[:60]
+    print("  2.3           : ok (%d neue Tooltips + %d Spaltenköpfe, Muster für wechselnde Texte, Hinweisfenster "
+          "im ifm-Stil%s)" % (len(V23_TIPS), len(V23_HEAD_TIPS), (", %d Zeichen" % shown) if shown else ""))
+
+
+SELFTEST_STAGES.append(_selftest_v23)
+
+handbook_changes("2.3", """
+- Tooltips überall: rund 150 neue Beschreibungen für Knöpfe, Felder und Auswahlen in Hauptfenster, Wizard (auch die Schritt-Knöpfe), Seiten-Editor, Einstellungen, Lesemodus, In to Out und Stufenschalter – auch für wechselnde Texte wie „Port 3 (X3)“, „Eingang 4:“ oder „Meldungen (2)“
+- Tooltips auf den Spaltenköpfen der Listen, z. B. Lesen, Dashboard, Chart, Aufzeichnung, moneo, OPC UA, Wert, Einheit
+- „Hinweise …“ öffnet ein eigenes Fenster im ifm-Stil (dunkel, orange Kopfzeile, Überschriften, Aufzählungen) statt der Windows-Meldung. Darunter stehen automatisch die Beschreibungen aller Spalten, Felder und Knöpfe der Seite
+- Werteliste: ausführliche Hinweise – was Lesen, Dashboard und Chart bewirken, Chart im Detail (Zeitfenster, 120 Punkte, Mittelwert mit Min/Max-Band, nur im RAM) und dass ein Klick auf den Spaltenkopf alle sichtbaren Werte der Spalte umschaltet
+""", """
+- Tooltips everywhere: about 150 new descriptions for buttons, fields and choices in the main window, wizard (also the step buttons), page editor, settings, read mode, In to Out and level switch – also for changing texts like "Port 3 (X3)", "Input 4:" or "Messages (2)"
+- Tooltips on the column headers of the lists, e.g. Read, Dashboard, Chart, Recording, moneo, OPC UA, Value, Unit
+- "Notes …" opens its own window in ifm style (dark, orange header, headings, bullet points) instead of the Windows message. Below, the descriptions of all columns, fields and buttons of the page are listed automatically
+- Value list: detailed notes – what Read, Dashboard and Chart do, the chart in detail (time window, 120 points, mean with min/max band, only in RAM) and that a click on the column header toggles all visible values of the column
 """)
 
 
