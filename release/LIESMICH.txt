@@ -6,6 +6,7 @@ DEUTSCH
 Start: {exe} doppelklicken – keine Python-Installation nötig.
 Handbuch: {pdf_de} (auch im Programm: F1).
 Einstellungen und IODD-Cache liegen in %APPDATA%\AL15FlowBuilder.
+Paletten: Offline-Palette Dashboard 2.0 (@flowfuse/node-red-dashboard, Apache-2.0). Nicht entpacken – der Builder installiert sie bei „Auf AL15 übertragen“, falls sie in Node-RED auf dem AL15 fehlt (ca. 3 min). Ordner neben der EXE lassen.
 
 Haftungsausschluss
 Diese Software ist kein offizielles ifm-Produkt. Der AL15 Flow Builder wird ausschließlich zu Demonstrations- und Evaluierungszwecken bereitgestellt. Er wurde als internes Werkzeug / Prototyp entwickelt, um Konfigurationsabläufe zu vereinfachen und mögliche Ansätze für die Geräteeinrichtung zu zeigen.
@@ -18,6 +19,7 @@ ENGLISH
 Start: double-click {exe} – no Python installation needed.
 Manual: {pdf_en} (also in the program: F1).
 Settings and IODD cache are stored in %APPDATA%\AL15FlowBuilder.
+Paletten: offline palette Dashboard 2.0 (@flowfuse/node-red-dashboard, Apache-2.0). Do not unpack – the builder installs it with "Transfer to AL15" if it is missing in Node-RED on the AL15 (about 3 min). Keep the folder next to the EXE.
 
 Disclaimer
 This software is not an official ifm product. The AL15 Flow Builder is provided for demonstration and evaluation purposes only. It has been developed as an internal/prototype tool to simplify configuration workflows and showcase possible approaches for device setup.

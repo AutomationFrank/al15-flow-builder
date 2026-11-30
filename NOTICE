@@ -14,3 +14,11 @@ built with PyInstaller additionally contains, each under its own license:
 - Tcl/Tk (BSD-style Tcl/Tk license)
 - PyInstaller bootloader (GPL with an exception that permits distribution
   of the bundled program under its own license)
+
+The release ZIP additionally contains, in the folder "Paletten", an offline
+bundle of the Node-RED palette @flowfuse/node-red-dashboard (Dashboard 2.0),
+Copyright FlowFuse Inc., licensed under the Apache License, Version 2.0
+(file Paletten/<name>-LICENSE.txt). It is passed on unmodified as an npm
+package (tgz) and installed into Node-RED on the AL15 on request. The bundled
+npm dependencies inside the archive are each under their own license; the
+license files are contained in the archive (node_modules/*/LICENSE).

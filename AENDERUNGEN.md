@@ -2,10 +2,25 @@
 
 Neueste Version zuerst. Dieselbe Liste steht im Handbuch (Kapitel „Änderungen“) – englisch im Manual (chapter "Changes").
 
+## Version 2.4
+
+- Reiter ①: alles, was in der Werteliste gelesen wird (Haken „Lesen“ oder „auto“), kommt im Takt aus ① mit einem gemeinsamen getdatamulti und steht in global.AL15.Port<n>.in – jetzt auch Geräte- und Portwerte wie Status, Diagnose, Hersteller, Produktname, Port-Modus und Parameter. Bisher wurden diese nur im Parameter-Flow gelesen und standen in Port<n>.par
+- Ein getdatamulti je Takt: Digital I/O und die zyklisch gelesenen pdout-Istwerte senden keine eigenen Abfragen mehr, sondern hängen an derselben Poll-Klasse. Getrennt bleibt nur der Watchdog (Status aller Ports)
+- Berechnungen, Logik, Dashboard, Aufzeichnung, moneo und OPC UA verwenden für diese Werte Port<n>.in. Parameter, die Logik, In to Out oder Stufenschalter schreiben, bleiben Parameter (Port<n>.par, Rücklesen nach dem Schreiben)
+- Reiter ② (Parameter, Port<n>.par): nur noch auf Anforderung lesen oder schreiben – Knopf, Parameterseite, nach dem Schreiben. Kein automatisches Lesen mehr je Bereitschaft des Ports
+- Rohdaten-Modus: ist der HEX-Wert pdin selbst angehakt, steht er jetzt ebenfalls in Port<n>.in (bisher nach dem Entschlüsseln verworfen)
+- Auf AL15 übertragen: fehlt Dashboard 2.0 (oder OPC UA) in Node-RED auf dem AL15, installiert der Builder die Offline-Palette (tgz) vor dem Übertragen über die Admin-Schnittstelle – mit Rückfrage, Prüfung von Paketname und Prüfsumme, Anzeige „hochladen … %“, „installiert … m:ss“ und Fortschrittsbalken (dauert ca. 3 min). Gesucht wird neben dem Programm, in Downloads und im zuletzt gewählten Ordner. Das Release-ZIP bringt die Palette für Dashboard 2.0 im Ordner Paletten mit
+- Editor/Dashboard im Browser öffnen: Hostname des AL15 wird jetzt gefunden – gelesen aus network/br0/hostname (bisher der leere Feldbus-Hostname, dann blieb es bei der IP); geöffnet wird über <Name>.local, z. B. https://ifm-AL1591-000253600146.local:1880
+- Wizard: Fenster breiter (1480 Pixel, höchstens 92 % des Bildschirms), Schritt 3 heißt „Werte (zyklisch)“
+- Mehrere Bildschirme: Dialoge, Wizard, Handbuch, Hinweise und Tooltips öffnen auf dem Bildschirm, auf dem das Programm liegt (bisher immer auf dem Hauptbildschirm). Nach dem Sprachwechsel erscheint das Fenster wieder auf demselben Bildschirm
+- Performance-Seite: der Schalter „Performance testen“ antwortet sofort („Messung startet …“). Ein Fehler in der Auswertung steht als rote Zeile auf der Seite; kommt 5 s nach dem Schalten keine Antwort von Node-RED, zeigt die Seite, welche Knoten im Editor zu prüfen sind
+- Behoben: Performance-Seite blieb stumm – die Dashboard-Lastsenkung (nur bei Änderung senden) hüllte auch das Performance-Gate mit drei Ausgängen ein; das Gate lieferte dadurch nie etwas. Functions mit mehreren Ausgängen oder eigenem node.send bleiben jetzt ohne Hülle
+- Änderungsliste 2.3: genaue Zahlen (134 Tooltips, 41 Spaltenköpfe)
+
 ## Version 2.3
 
-- Tooltips überall: rund 150 neue Beschreibungen für Knöpfe, Felder und Auswahlen in Hauptfenster, Wizard (auch die Schritt-Knöpfe), Seiten-Editor, Einstellungen, Lesemodus, In to Out und Stufenschalter – auch für wechselnde Texte wie „Port 3 (X3)“, „Eingang 4:“ oder „Meldungen (2)“
-- Tooltips auf den Spaltenköpfen der Listen, z. B. Lesen, Dashboard, Chart, Aufzeichnung, moneo, OPC UA, Wert, Einheit
+- Tooltips überall: 134 neue Beschreibungen für Knöpfe, Felder und Auswahlen in Hauptfenster, Wizard (auch die Schritt-Knöpfe), Seiten-Editor, Einstellungen, Lesemodus, In to Out und Stufenschalter – auch für wechselnde Texte wie „Port 3 (X3)“, „Eingang 4:“ oder „Meldungen (2)“
+- Tooltips auf den 41 Spaltenköpfen der Listen, z. B. Lesen, Dashboard, Chart, Aufzeichnung, moneo, OPC UA, Wert, Einheit
 - „Hinweise …“ öffnet ein eigenes Fenster im ifm-Stil (dunkel, orange Kopfzeile, Überschriften, Aufzählungen) statt der Windows-Meldung. Darunter stehen automatisch die Beschreibungen aller Spalten, Felder und Knöpfe der Seite
 - Werteliste: ausführliche Hinweise – was Lesen, Dashboard und Chart bewirken, Chart im Detail (Zeitfenster, 120 Punkte, Mittelwert mit Min/Max-Band, nur im RAM) und dass ein Klick auf den Spaltenkopf alle sichtbaren Werte der Spalte umschaltet
 

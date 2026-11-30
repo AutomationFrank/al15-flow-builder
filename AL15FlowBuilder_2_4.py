@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""AL15 Flow Builder 2.3
+"""AL15 Flow Builder 2.4
 
 Liest per REST /gettree die Datenstruktur eines ifm AL1590/AL1591 (IoT-Core)
 und erzeugt daraus fertige Node-RED-Flows:
@@ -44,7 +44,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 APP_TITLE = "AL15 Flow Builder"
-VERSION = "2.3"
+VERSION = "2.4"
 VERSION_FILE = VERSION.replace(".", "_")          # 2.0: Dateiname AL15FlowBuilder_2_0.py
 
 # --------------------------------------------------------------------------
@@ -10609,15 +10609,15 @@ def _v512_center(win):
         if win.overrideredirect():
             return
         win.update_idletasks()
-        sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+        par = win.master.winfo_toplevel() if win.master is not None else win
+        x0, y0, sw, sh = v24_area(par)             # 2.4: Bildschirm, auf dem das Hauptfenster liegt
         w = max(win.winfo_reqwidth() + 40, win.winfo_width(), int(sw * 0.42))
         h = max(win.winfo_reqheight() + 40, win.winfo_height(), int(sh * 0.40))
         w, h = min(w, int(sw * 0.92)), min(h, int(sh * 0.90))
-        par = win.master.winfo_toplevel() if win.master is not None else win
         px = par.winfo_rootx() + par.winfo_width() // 2
         py = par.winfo_rooty() + par.winfo_height() // 2
-        x = max(0, min(px - w // 2, sw - w))
-        y = max(0, min(py - h // 2, sh - h))
+        x = max(x0, min(px - w // 2, x0 + sw - w))
+        y = max(y0, min(py - h // 2, y0 + sh - h))
         win.geometry("%dx%d+%d+%d" % (w, h, x, y))
         v1153_fit_dialog(win)                    # 1.15.3: kleine Bildschirme
     except Exception:
@@ -13141,13 +13141,17 @@ As soon as the port is ready, pdout is read; if invalid it is written once with 
 """)
 
 handbook_register("param", "Parameter und ISDU", """
-Parameter aus dem Gerätebaum werden einmal je Bereitschaft des Ports, nach jedem Schreiben und auf Anforderung gelesen, nicht zyklisch.
+Parameter aus Reiter ② werden nur auf Anforderung gelesen oder geschrieben: Knopf „Parameter lesen“, Parameterseite im Dashboard, Rücklesen nach jedem Schreiben. Kein automatisches Lesen je Bereitschaft des Ports (bis 2.3 schon).
+
+Soll ein Parameter zyklisch gelesen werden, in der Werteliste von Reiter ① bei „Lesen“ anhaken: dann liest ihn die Poll-Klasse im Takt aus ① mit demselben getdatamulti wie die Prozesswerte; er steht in global.AL15.PortN.in.
 
 [[Parameter-Scheduler | getdatamulti über Bus | global.AL15.PortN.par]]
 
 ISDU aus einer IODD-Datei: iolreadacyclic / iolwriteacyclic über Index/Subindex, HEX-Kodierung und Gradient/Offset automatisch. Option ParamDownloadStore übernimmt geänderte Parameter in den Data Storage des Masters.
 """, "Parameters and ISDU", """
-Parameters from the device tree are read once per port ready phase, after every write and on request, not cyclically.
+Parameters of tab ② are read or written only on request: button "Read parameters", parameter page in the dashboard, read-back after every write. No automatic reading per ready phase of the port (up to 2.3 there was).
+
+To read a parameter cyclically, check "Read" in the value list of tab ①: the poll class then reads it at the rate of ① with the same getdatamulti as the process values; it is available in global.AL15.PortN.in.
 
 [[Parameter scheduler | getdatamulti via bus | global.AL15.PortN.par]]
 
@@ -13306,7 +13310,7 @@ Grundsatz: Anzeige und Verarbeitung lesen aus `global.AL15`, nur die Erfassung u
 [[Dashboard, LogicBox | Schreibbaustein | IoT-Core-Bus | AL1591 | Schreibergebnis | global.AL15]]
 
 ## Ausnahmen mit Masterzugriff
-- Parameterseiten: Lesen einmal je Bereitschaft, nach dem Schreiben und per Knopf "Lesen" – über den Bus, Ergebnis nach `global.AL15.PortN.par`.
+- Parameterseiten: Lesen nur per Knopf "Lesen" und nach dem Schreiben – über den Bus, Ergebnis nach `global.AL15.PortN.par`.
 - pdout-Istwerte: zyklisches Rücklesen (Dashboard-Takt) über den Bus nach `global.AL15.PortN.out`.
 - Alle anderen Anzeigen lesen ausschließlich `global.AL15`.
 """, "Data flow: who reads from where?", """
@@ -13323,7 +13327,7 @@ Principle: display and processing read from `global.AL15`; only acquisition and 
 [[Dashboard, LogicBox | Write block | IoT core bus | AL1591 | Write result | global.AL15]]
 
 ## Exceptions with master access
-- Parameter pages: read once per ready phase, after writing and via button "Read" – through the bus, result to `global.AL15.PortN.par`.
+- Parameter pages: read only via button "Read" and after writing – through the bus, result to `global.AL15.PortN.par`.
 - pdout actual values: cyclic readback (dashboard rate) through the bus to `global.AL15.PortN.out`.
 - All other displays read `global.AL15` only.
 """, after="architecture_decisions")
@@ -13443,14 +13447,14 @@ handbook_register("performance", "Performance", """
 - IoT-Core-Bus: höchstens ein aktiver Request, Bündelung gleichzeitiger Anfragen.
 - Zentrale Datenhaltung: Dashboard, Berechnungen und Logik erzeugen keine Masterlast.
 - Zeitanpassung: antwortet der Master langsamer, wird der Takt automatisch gestreckt statt Anfragen zu stauen.
-- Parameter werden nicht zyklisch gelesen.
+- Parameter aus Reiter ② werden nur auf Anforderung gelesen. In ① gelesene Werte (auch Parameter, Status, Digital I/O, pdout-Istwerte) laufen gemeinsam über ein getdatamulti je Takt. Viele langsame Geräteparameter in ① verlängern die Antwortzeit – `global.AL15.poll` (rtt, skipped) zeigt, ob der Takt gehalten wird.
 - Richtwert: Takte unter 100 ms nur für wenige, wirklich schnelle Werte verwenden; `global.AL15.poll` (rtt, skipped) zeigt, ob der Takt gehalten wird.
 """, "Performance", """
 - Poll classes: one getdatamulti per rate instead of many single requests (e.g. 4 requests instead of 100).
 - IoT core bus: at most one active request, merging of concurrent requests.
 - Central data store: dashboard, calculations and logic create no master load.
 - Rate adaptation: if the master answers slower, the rate is stretched automatically instead of queueing requests.
-- Parameters are not read cyclically.
+- Parameters of tab ② are read only on request. Values read in ① (also parameters, status, digital I/O, pdout actual values) share one getdatamulti per rate. Many slow device parameters in ① increase the response time – `global.AL15.poll` (rtt, skipped) shows whether the rate is kept.
 - Guideline: use rates below 100 ms only for a few truly fast values; `global.AL15.poll` (rtt, skipped) shows whether the rate is held.
 """, after="files")
 
@@ -13954,9 +13958,9 @@ def handbook_window_base(root):
     _HB_WIN["w"] = w
     w.title(L("Handbuch") + " – %s %s" % (APP_TITLE, VERSION))
     w.configure(bg=IFM["bg"])
-    sw, sh = w.winfo_screenwidth(), w.winfo_screenheight()
+    x0, y0, sw, sh = v24_area(root)                # 2.4: Bildschirm des Hauptfensters
     ww, wh = int(sw * 0.75), int(sh * 0.8)
-    w.geometry("%dx%d+%d+%d" % (ww, wh, (sw - ww) // 2, (sh - wh) // 2))
+    w.geometry("%dx%d+%d+%d" % (ww, wh, x0 + (sw - ww) // 2, y0 + (sh - wh) // 2))
     w.minsize(800, 500)
     _hb_view(w, "en" if LANG == "en" else "de")
     w.bind("<Escape>", lambda _e: w.destroy())
@@ -17347,7 +17351,7 @@ def _selftest_v518():
             and str(n.get("name", "")).lower().startswith("tick")]
     assert reps == ["0.1"], reps
     dio = next(t for t in pr.tabs if t.key == "v55_dio")
-    assert any(n.get("repeat") == "0.1" for n in dio.nodes if n.get("type") == "inject")
+    assert any(n.get("repeat") == "0.1" for n in dio.nodes if n.get("type") == "inject")         or any(V24_POLL_MARK in (n.get("func") or "") for n in dio.nodes)      # 2.4: in der Poll-Klasse
     ids = set(n["id"] for n in pr.to_list())
     for n in pr.to_list():
         for o in n.get("wires") or []:
@@ -23736,10 +23740,10 @@ def _v1123_tip_open(self):
                  relief="solid", padx=8, pady=6, wraplength=420,
                  font=("Segoe UI", 9)).pack()
         tip.update_idletasks()
-        sw, sh = tip.winfo_screenwidth(), tip.winfo_screenheight()
-        x = min(px + 16, sw - tip.winfo_reqwidth() - 4)
-        y = py + 22 if py + 22 + tip.winfo_reqheight() < sh else py - tip.winfo_reqheight() - 8
-        tip.geometry("+%d+%d" % (max(0, x), max(0, y)))
+        x0, y0, sw, sh = v24_area(tip, px, py)     # 2.4: Bildschirm unter der Maus
+        x = min(px + 16, x0 + sw - tip.winfo_reqwidth() - 4)
+        y = py + 22 if py + 22 + tip.winfo_reqheight() < y0 + sh else py - tip.winfo_reqheight() - 8
+        tip.geometry("+%d+%d" % (max(x0, x), max(y0, y)))
         tip.deiconify()
         self.tip = tip
     except Exception:
@@ -28049,7 +28053,7 @@ V1216_SCOPE_TIP = ("Gilt nur ohne Haken in der Liste. Mit Haken stellt OPC UA ge
 V1216_DEF_TIP = ("Nur Werte, die in ①–⑤ gewählt oder angelegt sind (① Prozesswerte, ② Parameter aus dem "
                  "gettree, ③ Ports, ④ Berechnungen, ⑤ Logik). Keine zusätzliche Last am Master. Empfohlen.")
 V1216_ALL_TIP = ("Alle Werte aus dem gettree. Nicht gewählte Prozesswerte werden zusätzlich gepollt "
-                 "(200 ms), Parameter je Bereitschaft gelesen – höhere Buslast, /performance prüfen.")
+                 "(200 ms), Parameter nur auf Anforderung gelesen – höhere Buslast, /performance prüfen.")
 V1216_EU_TIP = ("Test: Einheiten als OPC-UA-Eigenschaft EngineeringUnits (UNECE, z. B. °C = CEL) und "
                 "EURange. Beim Export entsteht eine NodeSet-Datei; nach NodeSet-Ordner kopieren, "
                 "Node-RED neu starten. Ohne Datei: Variablen ohne Einheit.")
@@ -28059,7 +28063,7 @@ EN.update({
     V1216_DEF_TIP: ("Only values selected or created in ①–⑤ (① process values, ② parameters from the "
                     "gettree, ③ ports, ④ calculations, ⑤ logic). No additional load on the master. Recommended."),
     V1216_ALL_TIP: ("All values of the gettree. Process values not selected are polled additionally "
-                    "(200 ms), parameters read per ready phase – higher bus load, check /performance."),
+                    "(200 ms), parameters read only on request – higher bus load, check /performance."),
     V1216_EU_TIP: ("Test: units as OPC UA property EngineeringUnits (UNECE, e.g. °C = CEL) and EURange. "
                    "The export creates a NodeSet file; copy it to the NodeSet folder and restart Node-RED. "
                    "Without the file: variables without unit."),
@@ -28163,14 +28167,14 @@ for _lg, _old, _new in (
 - Liste mit Filtern wie ⑦/⑧. Sobald ein Wert angehakt ist, stellt OPC UA genau die angehakten Werte bereit; der Umfang hat dann keine Wirkung. Die Zeile unter der Liste zeigt, was gilt: „bereitgestellt: in ①–⑤ definiert“, „alle Werte“ oder „Auswahl (n)“.
 ### Umfang „in ①–⑤ definierte Werte“ (Vorgabe)
 - Prozesswerte und pdout-Istwerte, die in ① angehakt sind
-- Parameter, die in ② angehakt sind (nur aus dem gettree, keine IODD-Datei-Parameter)
+- Parameter, die in ② angehakt sind (nur aus dem gettree, keine IODD-Datei-Parameter) – Werte erst nach dem Lesen auf Anforderung; zyklisch: in ① bei „Lesen“ anhaken
 - Digital I/O der in ③ eingestellten Ports
 - alle Berechnungen ④ und Logikbausteine ⑤
 - Master und Geräte, wenn „Gerät und Status mitliefern“ an ist
 - Keine zusätzliche Last am Master: OPC UA liest nur, was die Flows ohnehin lesen. Empfohlen für den Betrieb.
 ### Umfang „alle Werte (zyklisch + azyklisch)“
 - alle Prozesswerte und pdout-Istwerte aus dem gettree; nicht in ① gewählte kommen in die Poll-Klasse mit dem Standardtakt (200 ms)
-- alle lesbaren Parameter aus dem gettree; sie werden je Bereitschaft des Ports einmal gelesen, nicht zyklisch
+- alle lesbaren Parameter aus dem gettree; sie werden nur auf Anforderung gelesen (Parameterseite, Knopf, nach dem Schreiben), nicht zyklisch
 - Digital I/O aller Ports, die als DI/DO betrieben werden; Berechnungen, Logik, Master und Geräte wie oben
 - Kann die Buslast deutlich erhöhen – nach dem Export /performance prüfen. Gedacht für Inbetriebnahme und Erkunden der Geräte, danach gezielt auswählen.
 ### Eigene Auswahl
@@ -28182,14 +28186,14 @@ for _lg, _old, _new in (
 - List with filters as in ⑦/⑧. As soon as a value is checked, OPC UA provides exactly the checked values; the scope then has no effect. The line below the list shows what applies: "provided: defined in ①–⑤", "all values" or "selection (n)".
 ### Scope "values defined in ①–⑤" (default)
 - process values and pdout actual values checked in ①
-- parameters checked in ② (from the gettree only, no IODD file parameters)
+- parameters checked in ② (from the gettree only, no IODD file parameters) – values only after reading on request; cyclically: check "Read" in ①
 - digital I/O of the ports configured in ③
 - all calculations ④ and logic blocks ⑤
 - master and devices if "include device and status" is on
 - No additional load on the master: OPC UA reads only what the flows read anyway. Recommended for operation.
 ### Scope "all values (cyclic + acyclic)"
 - all process values and pdout actual values of the gettree; those not selected in ① go into the poll class with the default rate (200 ms)
-- all readable parameters of the gettree; read once per ready phase of the port, not cyclically
+- all readable parameters of the gettree; read only on request (parameter page, button, after writing), not cyclically
 - digital I/O of all ports operated as DI/DO; calculations, logic, master and devices as above
 - Can increase the bus load considerably – check /performance after the export. Meant for commissioning and exploring devices, then select specifically.
 ### Own selection
@@ -34000,7 +34004,8 @@ def v1222_wizard(root, auto=False, step=None):
     win._v1123_free = True                    # nicht modal: Reiter bleiben bedienbar
     V1222_UI["wiz"] = win
     win.title(L("AL15 Wizard"))
-    win.geometry("1180x760")
+    _a = v24_area(root)                                                          # 2.4: Bildschirm des Hauptfensters
+    win.geometry("%dx%d" % (min(1480, int(_a[2] * 0.92)), min(780, int(_a[3] * 0.88))))     # 2.4: breiter
     snap = v1222_snapshot()
     st = {"step": "conn", "auto": auto}
     side = ttk.Frame(win, padding=(10, 10, 0, 10))
@@ -34071,7 +34076,7 @@ def v1222_wizard(root, auto=False, step=None):
             b.pack(fill="x", pady=2)
             side_btns[k] = b
 
-    def text(parent, txt, dim=True, wrap=900):
+    def text(parent, txt, dim=True, wrap=1160):
         lab = ttk.Label(parent, text=txt, style="Dim.TLabel" if dim else "TLabel", justify="left", wraplength=wrap)
         lab.pack(anchor="w", pady=(4, 4))
         return lab
@@ -34729,6 +34734,11 @@ def v1225_apply(proj):
     for t in proj.tabs:
         for fn in t.nodes:
             if fn.get("type") != "function" or V1225_MARK in fn.get("func", ""):
+                continue
+            # 2.4: mehrere Ausgänge (z. B. Performance-Gate) liefern ein Array – __res.payload gibt es dann
+            # nicht, der Vergleich wäre immer gleich und die Function bliebe stumm. Functions mit node.send
+            # (Performance-Auswertung) senden selbst; die Hülle würde sie nur ausbremsen.
+            if int(fn.get("outputs") or 1) > 1 or "node.send(" in fn.get("func", ""):
                 continue
             tpls = [ids[w] for o in fn.get("wires") or [] for w in o
                     if w in ids and ids[w].get("type") == "ui-template"]
@@ -35651,7 +35661,8 @@ def v1226_dialog(root, proj, keys, parent=None):
             d.update_idletasks()
             need_h, need_w = d.winfo_reqheight() + 8, d.winfo_reqwidth() + 8
             h, w_ = d.winfo_height(), d.winfo_width()
-            mh, mw = int(d.winfo_screenheight() * 0.92), int(d.winfo_screenwidth() * 0.92)
+            _a = v24_area(d)                           # 2.4: Bildschirm des Fensters
+            mh, mw = int(_a[3] * 0.92), int(_a[2] * 0.92)
             if need_h > h or need_w > w_:
                 d.geometry("%dx%d" % (min(max(w_, need_w), mw), min(max(h, need_h), mh)))
         except Exception:
@@ -35745,6 +35756,7 @@ def v1226_dialog(root, proj, keys, parent=None):
                 miss = v1226_missing_types(new, res["types"])
                 if miss:
                     lines.append(L("Fehlende Node-Typen in Node-RED: %s") % ", ".join(miss))
+                lines += v24_pal_check_lines(new, res["types"])            # 2.4: Offline-Palette
             if not res.get("has_env") and not (v_env_on.get() and env_vars["AL15_HTTP_USER"].get().strip()):
                 lines.append(L(V115_TX["missing"]))
             if not re.match(r"^[45]\.", res["version"]):
@@ -35778,6 +35790,10 @@ def v1226_dialog(root, proj, keys, parent=None):
             messagebox.showwarning(title, L("Bitte zuerst „Verbindung prüfen“."), parent=d)
             return
         miss = v1226_missing_types(new, info["types"]) if info.get("types") is not None else []
+        pal = v24_pal_ask(d, title, new, info.get("types"))            # 2.4: fehlende Palette installieren
+        if pal is False:
+            return
+        miss = v24_pal_rest(miss, pal)
         if miss and not messagebox.askyesno(
                 title, L("Node-RED würde Flows mit fehlenden Node-Typen anhalten:\n%s\n\nTrotzdem übertragen?")
                 % "\n".join("  " + x for x in miss), parent=d):
@@ -35791,13 +35807,18 @@ def v1226_dialog(root, proj, keys, parent=None):
         if not messagebox.askyesno(title, q, parent=d):
             return
         busy(True)
-        show([L("übertrage …")], "warn")
+        show([L(V24_TX["upload"]) % (pal[0]["label"], 0, 0, pal[0]["size"] / 1048576.0) if pal
+              else L("übertrage …")], "warn")
+        if pal:
+            v24_pal_bar(status, prog)                                  # 2.4: Fortschrittsbalken
         u, p = login_from_bar()
         env = (dict((k, (v.get() if dict(V115_ENV).get(k) else v.get().strip())) for k, v in env_vars.items())
                if v_env_on.get() else None)
 
         def work():
+            done_pal = [v24_install_palette(adm(), x, u, p, say=say) for x in pal or []]   # 2.4
             res = v1226_transfer(adm(), new, u, p, say=say, env=env)
+            res["palettes"] = done_pal
             try:
                 res["verify"] = v1158_verify(adm(), new, u, p)        # 1.15.8: Kontrolle in Node-RED
             except Exception as ex:
@@ -35820,6 +35841,7 @@ def v1226_dialog(root, proj, keys, parent=None):
                                                                                    res["backup"]),
                    L("Gelöscht: %d Flow(s), %d Subflow(s) / Konfigurations-Node(s).")
                    % (len(res["removed_tabs"]), res["removed_cfg"])]
+            txt = v24_pal_done_lines(res.get("palettes")) + txt                    # 2.4
             if res.get("env_set"):
                 txt.append(L(V115_TX["set"]) % ", ".join(res["env_set"]))
             txt += v1158_verify_text(res.get("verify")) + [L(V1158_TX["reload"])]     # 1.15.8
@@ -36149,7 +36171,17 @@ Zwei Wege führen die Flows nach Node-RED: als Datei exportieren und im Editor i
 - Ziel: `http://<IP des AL15>:1880`. Die IP kommt aus der Verbindungsleiste, der Port ist fest 1880.
 - „Verbindung prüfen“ läuft beim Öffnen automatisch: Node-RED-Version, Flows auf dem AL15 (die gelöscht werden), installierte Paletten (Dashboard 2.0, OPC UA) und fehlende Node-Typen. Geprüft sind Node-RED 4 und 5; andere Versionen werden gemeldet.
 - Ist im Node-RED-Editor eine Anmeldung aktiv, Benutzer und Passwort des Editors eingeben und erneut „Verbindung prüfen“. Beides wird nicht gespeichert; das Anmelde-Token wird nach jedem Vorgang widerrufen.
-- Fehlt eine Palette, warnt das Fenster: Node-RED würde Flows mit unbekannten Node-Typen anhalten. Paletten im Editor über „Palette verwalten“ installieren.
+- Fehlt eine Palette, warnt das Fenster: Node-RED würde Flows mit unbekannten Node-Typen anhalten. Paletten im Editor über „Palette verwalten“ installieren – oder als Offline-Palette beim Übertragen (nächster Abschnitt).
+
+## Offline-Palette (Dashboard 2.0, OPC UA)
+Das AL15 hat meist kein Internet; „Palette verwalten → Installieren“ im Editor findet dann nichts. Brauchen die Flows Dashboard 2.0 (@flowfuse/node-red-dashboard) oder OPC UA (node-red-contrib-opcua) und fehlt die Palette auf dem AL15, installiert der Builder sie beim Übertragen aus einer Offline-Palette (tgz mit allen Abhängigkeiten, z. B. `flowfuse-node-red-dashboard-1.32.0-offline.tgz`).
+- Das Release-ZIP enthält die Offline-Palette für Dashboard 2.0 im Ordner `Paletten` neben der EXE (Lizenz: Apache-2.0, Datei `…-LICENSE.txt` daneben).
+- Gesucht wird neben dem Programm, in Downloads und im zuletzt gewählten Ordner, jeweils auch eine Ordnerebene tiefer (`*node-red-dashboard*.tgz`, `*node-red-contrib-opcua*.tgz`). Nicht gefunden: der Builder fragt nach der Datei und merkt sich den Ordner.
+- „Verbindung prüfen“ meldet „Dashboard 2.0 fehlt auf dem AL15 – wird beim Übertragen … installiert“. Beim Übertragen fragt der Builder vor dem Installieren nach (Datei, Paketname, Version, Größe).
+- Geprüft wird vorher: die Datei ist eine Node-RED-Palette mit dem richtigen Paketnamen; liegt daneben `<datei>.sha256`, muss die Prüfsumme stimmen.
+- Ablauf im Fenster: „Offline-Palette hochladen: … %“, dann „Node-RED installiert Dashboard 2.0 auf dem AL15 … m:ss“ mit Fortschrittsbalken. Die Installation dauert auf dem AL15 ca. 3 min (Node-RED führt npm install aus); höchstens 15 min wird gewartet. Danach prüft der Builder, dass Node-RED die Node-Typen kennt, und überträgt die Flows.
+- Weg über die Admin-Schnittstelle: `POST /nodes` mit der tgz (wie „Palette verwalten → Installieren → Hochladen“ im Editor). Ist das Hochladen in Node-RED abgeschaltet (`editorTheme.palette.upload: false`), meldet der Builder den Fehler mit dem Weg über den Editor.
+- Meldet Node-RED die Node-Typen nach der Installation nicht: Node-RED im IoT Core Visualizer neu starten und erneut übertragen.
 
 ## Node-RED starten
 Node-RED ist auf dem AL15 ab Werk deaktiviert. Antwortet Port 1880 nicht, sucht der Builder im gettree des AL15 den Eintrag für Node-RED mit dem Dienst `status/start` und zeigt ihn mit Status an. „Node-RED starten“ ruft diesen Dienst über den IoT-Core auf (ein Request, Zugangsdaten aus der Verbindungsleiste) und wartet bis zu 90 s, bis Node-RED antwortet. Findet er keinen solchen Eintrag, Node-RED im IoT Core Visualizer starten.
@@ -36182,7 +36214,17 @@ Two paths lead the flows into Node-RED: export as a file and import in the edito
 - Target: `http://<IP of the AL15>:1880`. The IP comes from the connection bar, the port is fixed at 1880.
 - "Check connection" runs automatically when opening: Node-RED version, flows on the AL15 (which are deleted), installed palettes (Dashboard 2.0, OPC UA) and missing node types. Node-RED 4 and 5 are checked; other versions are reported.
 - If a login is active in the Node-RED editor, enter user and password of the editor and "Check connection" again. Neither is saved; the login token is revoked after each operation.
-- If a palette is missing, the window warns: Node-RED would stop flows with unknown node types. Install palettes in the editor via "Manage palette".
+- If a palette is missing, the window warns: Node-RED would stop flows with unknown node types. Install palettes in the editor via "Manage palette" – or as an offline palette during the transfer (next section).
+
+## Offline palette (Dashboard 2.0, OPC UA)
+The AL15 usually has no internet access; "Manage palette → Install" in the editor then finds nothing. If the flows need Dashboard 2.0 (@flowfuse/node-red-dashboard) or OPC UA (node-red-contrib-opcua) and the palette is missing on the AL15, the builder installs it during the transfer from an offline palette (tgz with all dependencies, e.g. `flowfuse-node-red-dashboard-1.32.0-offline.tgz`).
+- The release ZIP contains the offline palette for Dashboard 2.0 in the folder `Paletten` next to the EXE (license: Apache-2.0, file `…-LICENSE.txt` next to it).
+- It is searched next to the program, in Downloads and in the folder chosen last, each including one folder level below (`*node-red-dashboard*.tgz`, `*node-red-contrib-opcua*.tgz`). Not found: the builder asks for the file and remembers the folder.
+- "Check connection" reports "Dashboard 2.0 is missing on the AL15 – it will be installed … during the transfer". During the transfer the builder asks before installing (file, package name, version, size).
+- Checked beforehand: the file is a Node-RED palette with the right package name; if `<file>.sha256` is next to it, the checksum must match.
+- Progress in the window: "Uploading offline palette: … %", then "Node-RED is installing Dashboard 2.0 on the AL15 … m:ss" with a progress bar. The installation takes about 3 min on the AL15 (Node-RED runs npm install); the builder waits at most 15 min. Afterwards it checks that Node-RED knows the node types and transfers the flows.
+- Path via the admin interface: `POST /nodes` with the tgz (like "Manage palette → Install → Upload" in the editor). If uploading is disabled in Node-RED (`editorTheme.palette.upload: false`), the builder reports the error with the path via the editor.
+- If Node-RED does not report the node types after the installation: restart Node-RED in the IoT Core Visualizer and transfer again.
 
 ## Start Node-RED
 Node-RED is disabled on the AL15 at the factory. If port 1880 does not answer, the builder searches the gettree of the AL15 for the Node-RED entry with the service `status/start` and shows it with its status. "Start Node-RED" calls this service via the IoT core (one request, credentials from the connection bar) and waits up to 90 s until Node-RED answers. If no such entry is found, start Node-RED in the IoT Core Visualizer.
@@ -36337,6 +36379,13 @@ def _v1226_fake_nodered(state):
             self._send(404)
 
         def do_POST(self):
+            if self.path == "/nodes":                        # 2.4: Palette als tgz hochladen
+                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                state["log"].append(("POST", self.path, dict((k.lower(), v) for k, v in self.headers.items()),
+                                     len(raw)))
+                if not self._auth():
+                    return
+                return _v24_fake_install(self, state, raw)
             body = self._body()
             state["log"].append(("POST", self.path, dict((k.lower(), v) for k, v in self.headers.items()), body))
             if self.path == "/auth/token":
@@ -39016,26 +39065,25 @@ def _selftest_v1156():
             V55_UI["dash"]["pages"].update(dict((k, True) for k in V1153_PAGES))
             sel = [p for p in pts if p.adr in V55_STATE["st"]["checked"]]
             pr = build_project("192.168.0.10", sel, root_name="AL15", dashboard=True)
-            assert pr._v1156_cyc == [2] and pr._v1156_pages == ["/port2"], (pr._v1156_cyc, pr._v1156_pages)
+            # 2.4: Parameter mit Dashboard/Chart liest die Poll-Klasse im Takt -> Port2.in (Portseite aus pd.in)
+            assert not getattr(pr, "_v1156_cyc", None) and not getattr(pr, "_v1156_pages", None)
             fl = pr.to_list()
-            cyc = [n for n in fl if n.get("name") == pr.t(V1156_TX["cyc_store"])]
-            assert len(cyc) == 1 and "cur.parCyc = {" in cyc[0]["func"] and "cur.parRead" not in cyc[0]["func"]
-            bfn = [n for n in fl if n.get("type") == "function" and "BearingScout_result" in (n.get("func") or "")
-                   and "const urls = [" in n.get("func")]
-            assert len(bfn) == 2 and min(n["func"].count("/iolinkdevice/") for n in bfn) == 1
-            inj = [n for n in fl if n.get("name") == pr.t(V1156_TX["cyc_inj"])]
-            assert len(inj) == 1 and float(inj[0]["repeat"]) == v1156_par_ms() / 1000.0
+            bs = next(p for p in pts if p.identifier == "BearingScout_result")
+            locks = [n["func"] for n in fl if n.get("type") == "function" and "poll class" in (n.get("func") or "")
+                     and "const URLS = " in n["func"]]
+            assert any(json.dumps(pr.addr(bs)) in f for f in locks), "Parameter im Takt"
             fn = v1218_page_nodes(pr, "/port2")[0][0]["func"]
-            assert fn.count("AL15_PAR") >= 3 and "'par.' + k" in fn and "BearingScout result" in fn
-            assert fn.index("const AL15_PAR =") < fn.index("const nIn = P.inputs.length")
-            assert "par.BearingScout_result" in v1218_targets(pr)["port"][2]["chart"]
+            assert '"in.BearingScout_result"' in fn and "const AL15_PAR =" not in fn
             # freie Seite mit Parameter -> nur zyklisch lesen, nicht auf der Portseite
             V1218.update({"chart": [], "par": []})
             V1219["pages"] = []
             v1219_add_items(v1219_add_section(v1219_add_page("X")["id"], "A")["id"], [by["SP1"]])
             assert v1156_par_tokens() == [by["SP1"]]
             pr = build_project("192.168.0.10", pts, root_name="AL15", dashboard=True)
-            assert pr._v1156_cyc == [2] and pr._v1156_pages == []
+            sp1 = next(p for p in pts if p.identifier == "SP1")
+            assert not getattr(pr, "_v1156_cyc", None)                  # 2.4: in der Poll-Klasse
+            assert any(json.dumps(pr.addr(sp1)) in n["func"] for n in pr.to_list() if n.get("type") == "function"
+                       and "poll class" in (n.get("func") or "") and "const URLS = " in n["func"])
             # 5. Tabelle aus mehreren Werten
             V1219["pages"] = []
             sid = v1219_add_section(v1219_add_page("X")["id"], "A")["id"]
@@ -39086,17 +39134,17 @@ handbook_changes("1.15.6", """
 """)
 _v1129_append("values1222", """
 ## Parameter auf dem Dashboard (ab 1.15.6)
-- Parameter (Art „par“) haben jetzt ebenfalls die Spalten Dashboard und Chart. Ein Haken liest den Parameter im gemeinsamen Takt (mindestens 1 s, Spalte „Takt“) und zeigt ihn auf der Portseite /port<n> in der Gruppe „Parameter“; „Chart“ zeigt zusätzlich den Verlauf.
-- Ohne Haken werden Parameter wie bisher einmal je Bereitschaft, nach dem Schreiben und per Knopf gelesen.
-- Der zyklische Leser steht im Port-Flow unter „3b) Parameter zyklisch für Dashboard / Chart“ und liest nur die gewählten Parameter.
+- Parameter (Art „par“) haben jetzt ebenfalls die Spalten Dashboard und Chart. Ein Haken liest den Parameter im gemeinsamen Takt aus ① (ab 2.4 im selben getdatamulti wie die Prozesswerte, Ablage global.AL15.Port<n>.in) und zeigt ihn auf der Portseite /port<n>; „Chart“ zeigt zusätzlich den Verlauf.
+- Ohne Haken in ① werden Parameter nur auf Anforderung (Knopf, Parameterseite) und nach dem Schreiben gelesen (ab 2.4; vorher zusätzlich einmal je Bereitschaft).
+- Ab 2.4 gibt es keinen eigenen zyklischen Parameter-Leser („3b“) mehr – die Poll-Klasse liest diese Parameter mit.
 
 ## Digital I/O an Ports ohne IO-Link-Gerät (ab 1.15.6)
 An Ports im Modus „deaktiviert“ oder „IO-Link“ ohne angeschlossenes Gerät stehen DI4 und DO4 in der Liste (Hinweis „Portmodus DI nötig“ bzw. „DO“). Damit der Master Pin 4 als Ein- oder Ausgang liest, muss der Portmodus passen: Wizard ▸ Prüfliste und Übertragen ▸ „Portmodus am AL15 setzen …“ (schreibt iolinkmaster/port[n]/mode nach Rückfrage) oder in der Weboberfläche des AL15.
 """, """
 ## Parameters on the dashboard (from 1.15.6)
-- Parameters (kind "par") now also have the columns Dashboard and Chart. A tick reads the parameter at the common rate (at least 1 s, column "Rate") and shows it on the port page /port<n> in the group "Parameters"; "Chart" additionally shows the trend.
-- Without tick parameters are read as before once per ready phase, after writing and via button.
-- The cyclic reader is in the port flow under "3b) Parameters cyclic for dashboard / chart" and reads only the selected parameters.
+- Parameters (kind "par") now also have the columns Dashboard and Chart. A tick reads the parameter at the common rate of ① (from 2.4 in the same getdatamulti as the process values, stored in global.AL15.Port<n>.in) and shows it on the port page /port<n>; "Chart" additionally shows the trend.
+- Without tick in ① parameters are read only on request (button, parameter page) and after writing (from 2.4; before additionally once per ready phase).
+- From 2.4 there is no separate cyclic parameter reader ("3b") any more – the poll class reads these parameters as well.
 
 ## Digital I/O on ports without IO-Link device (from 1.15.6)
 On ports in mode "deactivated" or "IO-Link" without a connected device DI4 and DO4 are in the list (note "port mode DI required" or "DO"). For the master to read pin 4 as input or output the port mode must match: wizard ▸ Checklist and transfer ▸ "Set port mode on the AL15 …" (writes iolinkmaster/port[n]/mode after a confirmation) or in the web interface of the AL15.
@@ -39364,10 +39412,10 @@ def v1158_pages_fix(win, pf):
 
     def grow():                                   # volle nutzbare Hoehe: Werte + Eigenschaften
         try:
-            sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+            x0, y0, sw, sh = v24_area(win)                       # 2.4: Bildschirm des Fensters
             w = max(win.winfo_width(), min(int(sw * 0.92), 1400))
             h = v1159_dialog_height(sh)                          # 1.15.9: Titel- und Taskleiste frei
-            win.geometry("%dx%d+%d+%d" % (w, h, max(0, (sw - w) // 2), max(0, (sh - 60 - h) // 2)))
+            win.geometry("%dx%d+%d+%d" % (w, h, x0 + max(0, (sw - w) // 2), y0 + max(0, (sh - 60 - h) // 2)))
             win.after(50, info["fit"])
         except Exception:
             _log_exc()
@@ -39628,6 +39676,13 @@ def v11510_resolves(name, resolve=None):
 
 def v11510_find_hostname_adr(tree):
     """Adresse (relativ, wie v1226_find_nodered) eines Elements 'hostname' mit getdata."""
+    adrs = v11510_find_hostname_adrs(tree)
+    return adrs[0] if adrs else None
+
+
+def v11510_find_hostname_adrs(tree):
+    """Alle Elemente 'hostname'/'devicename' mit getdata, beste zuerst (2.4): Netzwerk-Adapter
+    (/network/br0/hostname) vor Feldbus (/fieldbussetup/network/hostname, oft leer)."""
     if isinstance(tree, dict) and "data" in tree and "subs" not in tree:
         tree = tree["data"]
     if not isinstance(tree, dict):
@@ -39644,12 +39699,14 @@ def v11510_find_hostname_adr(tree):
         ident = node.get("identifier", "")
         adr = node.get("adr") or ((path + "/" + ident) if ident else path)
         if not top and V11510_RX_HOST.match(ident or "") and "getdata" in _services_of(node):
-            found.append((0 if ident.lower().startswith("host") else 1, rel(adr)))
+            r = rel(adr)
+            found.append((0 if ident.lower().startswith("host") else 2,
+                          1 if "fieldbus" in r.lower() else 0, r))
         for c in node.get("subs", []) or []:
             if isinstance(c, dict) and c.get("type") != "service":
                 walk(c, "" if top and not node.get("adr") else adr, False)
     walk(tree, "", True)
-    return sorted(found)[0][1] if found else None
+    return [x[-1] for x in sorted(found)]
 
 
 def v11510_hostname(host, cli=None, resolve=None, rdns=None):
@@ -39661,12 +39718,12 @@ def v11510_hostname(host, cli=None, resolve=None, rdns=None):
     if cli is not None:
         try:
             resp = cli.gettree()
-            adr = v11510_find_hostname_adr(resp.get("data")) if resp.get("code") == 200 else None
-            if adr:
-                r = cli.request(adr + "/getdata")
+            for adr in (v11510_find_hostname_adrs(resp.get("data")) if resp.get("code") == 200 else []):
+                r = cli.request(adr + "/getdata")              # 2.4: leere Felder (Feldbus) überspringen
                 val = str((r.get("data") or {}).get("value") or "").strip() if r.get("code") == 200 else ""
                 if val and not v11510_is_ip(val):
                     cands.append((val, "tree"))
+                    break
         except Exception:
             _log_exc()
     try:
@@ -39677,7 +39734,7 @@ def v11510_hostname(host, cli=None, resolve=None, rdns=None):
         _log_exc()
     unres = []
     for name, src in cands:
-        for n in ([name] if "." in name else [name, name + ".local"]):
+        for n in ([name] if "." in name else [name + ".local", name]):      # 2.4: mDNS-Name zuerst
             if v11510_resolves(n, resolve):
                 return n, src, ""
         unres.append(name)
@@ -40428,10 +40485,43 @@ def _selftest_v11510():
             assert adr == "/iotsetup/network/hostname/getdata", adr
             return {"code": 200, "data": {"value": "al1590-hall3"}}
     assert v11510_find_hostname_adr(Cli().gettree()["data"]) == "/iotsetup/network/hostname"
-    assert v11510_hostname("10.0.0.5", Cli(), resolve=ok, rdns=no)[:2] == ("al1590-hall3", "tree")
-    # .local, wenn der kurze Name nicht aufloesbar ist
+    assert v11510_hostname("10.0.0.5", Cli(), resolve=ok, rdns=no)[:2] == ("al1590-hall3.local", "tree")
+    # 2.4: <name>.local zuerst; nur wenn das nicht aufloesbar ist, der kurze Name
     loc = lambda n, *_a: [n] if n.endswith(".local") else no()     # noqa: E731
     assert v11510_hostname("10.0.0.5", Cli(), resolve=loc, rdns=no)[0] == "al1590-hall3.local"
+    short = lambda n, *_a: no() if n.endswith(".local") else [n]   # noqa: E731
+    assert v11510_hostname("10.0.0.5", Cli(), resolve=short, rdns=no)[0] == "al1590-hall3"
+
+    # 2.4: AL1591 wie im Feld – Feldbus-hostname (leer) und network/br0/hostname
+    R = "ifm-AL1591-000253600146"
+
+    def dat(adr):
+        return {"identifier": adr.rsplit("/", 1)[-1], "type": "data", "adr": R + adr,
+                "subs": [{"identifier": "getdata", "type": "service"}]}
+
+    class Cli2(object):
+        asked = []
+
+        def gettree(self):
+            return {"code": 200, "data": {"identifier": R, "adr": R, "type": "device", "subs": [
+                {"identifier": "fieldbussetup", "adr": R + "/fieldbussetup", "subs": [
+                    {"identifier": "network", "adr": R + "/fieldbussetup/network",
+                     "subs": [dat("/fieldbussetup/network/hostname")]}]},
+                {"identifier": "network", "adr": R + "/network", "subs": [
+                    {"identifier": "br0", "adr": R + "/network/br0", "subs": [dat("/network/br0/hostname")]}]}]}}
+
+        def request(self, adr):
+            Cli2.asked.append(adr)
+            return {"code": 200, "data": {"value": R if adr.startswith("/network/") else ""}}
+    assert v11510_find_hostname_adrs(Cli2().gettree()["data"]) == ["/network/br0/hostname",
+                                                                   "/fieldbussetup/network/hostname"]
+    assert v11510_hostname("192.168.178.78", Cli2(), resolve=ok, rdns=no)[:2] == (R + ".local", "tree")
+    assert Cli2.asked == ["/network/br0/hostname/getdata"], Cli2.asked
+    Cli2.request = lambda self, adr: (Cli2.asked.append(adr) or
+                                      {"code": 200, "data": {"value": R if "fieldbus" in adr else ""}})
+    Cli2.asked = []                                                 # erstes leer -> naechstes Element
+    assert v11510_hostname("192.168.178.78", Cli2(), resolve=ok, rdns=no)[0] == R + ".local"
+    assert len(Cli2.asked) == 2, Cli2.asked
     # 3) Rueckwaertsaufloesung
     assert v11510_hostname("10.0.0.5", None, resolve=ok, rdns=lambda ip: ("al-x.firma.de", [], [ip]))[:2] \
         == ("al-x.firma.de", "dns")
@@ -40695,13 +40785,13 @@ Version 2.0 sums up the development since 1.15 (new features see 1.15.10) and wa
 _v1129_append("online", """
 ## Editor und Dashboard im Browser öffnen (ab 1.15.10)
 Nach einer erfolgreichen Übertragung fragt der Builder, ob der Node-RED-Editor, das Dashboard oder beide geöffnet werden sollen („Dashboard und Node-RED öffnen“). Der Knopf „Dashboard und Node-RED öffnen“ im Fenster „Auf AL15 übertragen“ macht das jederzeit, auch ohne Übertragung.
-- Geöffnet wird über den Hostnamen des AL15: Name aus der Verbindungsleiste, sonst aus dem AL15 gelesen (Element „hostname“), sonst per Namensauflösung der IP (auch <Name>.local).
+- Geöffnet wird über den Hostnamen des AL15: Name aus der Verbindungsleiste, sonst aus dem AL15 gelesen (Element „hostname“, zuerst Netzwerk-Adapter `network/br0/hostname`, leere Felder wie der Feldbus-Hostname werden übersprungen), sonst per Namensauflösung der IP. Bevorzugt wird <Name>.local (z. B. ifm-AL1591-000253600146.local), sonst der kurze Name.
 - Ist auf dem PC kein Name auflösbar, wird die IP verwendet und das Fenster weist darauf hin.
 - Protokoll und Port wie bei der Übertragung (https/http, 1880); Dashboard-Pfad aus den übertragenen Flows (z. B. /dashboard).
 """, """
 ## Open editor and dashboard in the browser (from 1.15.10)
 After a successful transfer the builder asks whether the Node-RED editor, the dashboard or both should be opened ("Open dashboard and Node-RED"). The button "Open dashboard and Node-RED" in the window "Transfer to AL15" does this at any time, also without transfer.
-- Opened via the host name of the AL15: name from the connection bar, otherwise read from the AL15 (element "hostname"), otherwise via name resolution of the IP (also <name>.local).
+- Opened via the host name of the AL15: name from the connection bar, otherwise read from the AL15 (element "hostname", network adapter `network/br0/hostname` first, empty fields such as the fieldbus host name are skipped), otherwise via name resolution of the IP. <name>.local is preferred (e.g. ifm-AL1591-000253600146.local), otherwise the short name.
 - If no name can be resolved on the PC, the IP is used and the window shows a note.
 - Protocol and port as for the transfer (https/http, 1880); dashboard path from the transferred flows (e.g. /dashboard).
 """)
@@ -42046,10 +42136,12 @@ V23_TIPS = (
      "What should be generated: dashboard, recording, moneo, OPC UA.", "wizard"),
     ("Wizard: Funktionen", "Berechnungen und Logik anlegen (optional).", "Create calculations and logic (optional).",
      "wizard"),
-    ("Wizard: Werte", "Werte zum Lesen, für Dashboard, Chart und Ausgaben wählen.",
-     "Choose values to read, for dashboard, chart and outputs.", "wizard"),
-    ("Wizard: Parameter", "Azyklische Parameter wählen, die gelesen bzw. geschrieben werden.",
-     "Choose acyclic parameters that are read or written.", "wizard"),
+    ("Wizard: Werte (zyklisch)", "Werte wählen, die im Takt (①) zyklisch gelesen werden – nach global.AL15.Port<n>.in, "
+     "für Dashboard, Chart und Ausgaben.",
+     "Choose values read cyclically at the rate (①) – into global.AL15.Port<n>.in, for dashboard, chart and outputs.",
+     "wizard"),
+    ("Wizard: Parameter", "Azyklische Parameter wählen, die auf Anforderung gelesen bzw. geschrieben werden.",
+     "Choose acyclic parameters that are read or written on request.", "wizard"),
     ("Wizard: Dashboard", "Standardseiten wählen und freie Seiten zusammenstellen.",
      "Choose standard pages and compose free pages.", "wizard"),
     ("Wizard: Ausgaben", "Aufzeichnung, moneo und OPC UA einstellen.", "Set up recording, moneo and OPC UA.", "wizard"),
@@ -42204,7 +42296,7 @@ V1122_TIPS = V1122_TIPS + tuple((k, de, ch) for k, de, _en, ch in V23_TIPS)
 _v1219_tr(dict((de, en) for _k, de, en, _ch in V23_TIPS))
 _v1219_tr({"? Handbuch": "? Manual", "Port n (Xn)": "Port n (Xn)", "Eingang n:": "Input n:", "Ziel n:": "Target n:",
            "Wizard: Verbinden": "Wizard: Connect", "Wizard: Ziel": "Wizard: Goal",
-           "Wizard: Funktionen": "Wizard: Functions", "Wizard: Werte": "Wizard: Values",
+           "Wizard: Funktionen": "Wizard: Functions", "Wizard: Werte (zyklisch)": "Wizard: Values (cyclic)",
            "Wizard: Parameter": "Wizard: Parameters", "Wizard: Dashboard": "Wizard: Dashboard",
            "Wizard: Takt": "Wizard: Rate", "Wizard: Node-RED": "Wizard: Node-RED", "Wizard: Ausgaben": "Wizard: Outputs",
            "Wizard: Prüfliste und Übertragen": "Wizard: Checklist and transfer"})
@@ -42398,7 +42490,7 @@ _v1219_tr({V23_TX["fields"]: "Fields and buttons on this page", V23_TX["cols"]: 
            V23_TX["more"]: "In detail in the manual (F1)."})
 
 V23_MATRIX_INFO = """## Was die Spalten bedeuten
-- Lesen: der Wert wird zyklisch vom AL15 gelesen und in global.AL15 abgelegt. Das ist die Voraussetzung für Dashboard, Chart und alle Ausgaben. „auto“ = wird gelesen, weil eine Ausgabe oder Funktion den Wert verwendet; ausschalten geht dann nur dort.
+- Lesen: der Wert wird zyklisch vom AL15 gelesen und in global.AL15 abgelegt (Port-Werte in global.AL15.Port<n>.in). Alles Gelesene – auch Geräte- und Portwerte wie Status, Diagnose, Hersteller, Port-Modus oder Parameter – kommt im Takt mit einem gemeinsamen getdatamulti. Das ist die Voraussetzung für Dashboard, Chart und alle Ausgaben. „auto“ = wird gelesen, weil eine Ausgabe oder Funktion den Wert verwendet; ausschalten geht dann nur dort.
 - Dashboard: der Wert erscheint als Kachel auf seiner Standardseite (/port<n>, /dio, /calc, /logic bzw. Parameterseite). Auf freien Seiten (Seiten-Editor) wird die Anzeige je Element gewählt.
 - Chart: zusätzlich ein Verlauf direkt neben der Kachel auf der Standardseite; die Kachel wird dafür doppelt breit, auf schmalen Bildschirmen steht der Chart darunter.
 - Aufzeichnung, moneo, OPC UA: der Wert geht in die CSV-Aufzeichnung (⑦), an moneo (⑧) bzw. in den OPC-UA-Server (⑨). Bei moneo und OPC UA gilt: keine Auswahl = Umfang aus dem jeweiligen Reiter.
@@ -42421,7 +42513,7 @@ V23_MATRIX_INFO = """## Was die Spalten bedeuten
 - Ein gemeinsamer Takt für alles Zyklische (Feld „Takt [ms]“). Kürzer = aktueller, aber mehr Last auf dem AL15.
 """
 _v1219_tr({V23_MATRIX_INFO: """## What the columns mean
-- Read: the value is read cyclically from the AL15 and stored in global.AL15. This is the precondition for dashboard, chart and all outputs. "auto" = read because an output or function uses the value; it can only be switched off there.
+- Read: the value is read cyclically from the AL15 and stored in global.AL15 (port values in global.AL15.Port<n>.in). Everything read – also device and port values such as status, diagnosis, vendor, port mode or parameters – comes at the rate with one common getdatamulti. This is the precondition for dashboard, chart and all outputs. "auto" = read because an output or function uses the value; it can only be switched off there.
 - Dashboard: the value appears as a tile on its standard page (/port<n>, /dio, /calc, /logic or parameter page). On free pages (page editor) the display is chosen per element.
 - Chart: additionally a trend right next to the tile on the standard page; the tile becomes double width, on narrow screens the chart is below.
 - Recording, moneo, OPC UA: the value goes into the CSV recording (⑦), to moneo (⑧) or into the OPC UA server (⑨). For moneo and OPC UA: no selection = scope from the respective tab.
@@ -42583,7 +42675,7 @@ def v23_info_window(parent, title, text, scope=None):
     d.bind("<Escape>", lambda _e: d.destroy())
     d.update_idletasks()
     try:
-        sw, sh = d.winfo_screenwidth(), d.winfo_screenheight()
+        x0, y0, sw, sh = v24_area(parent)              # 2.4: Bildschirm des aufrufenden Fensters
         lines = int(tx.count("1.0", "end", "displaylines")[0]) if tx.count("1.0", "end", "displaylines") else 28
         tx.configure(height=max(10, min(lines + 2, int((sh * 0.72) / 21))))
         d.update_idletasks()
@@ -42591,7 +42683,7 @@ def v23_info_window(parent, title, text, scope=None):
         px, py = parent.winfo_rootx(), parent.winfo_rooty()
         x = px + max(0, (parent.winfo_width() - w) // 2)
         y = py + max(0, (parent.winfo_height() - h) // 3)
-        d.geometry("+%d+%d" % (max(0, min(x, sw - w)), max(0, min(y, sh - h - 60))))
+        d.geometry("+%d+%d" % (max(x0, min(x, x0 + sw - w)), max(y0, min(y, y0 + sh - h - 60))))
         d.focus_force()
     except Exception:
         _log_exc()
@@ -42604,7 +42696,7 @@ def _selftest_v23():
     for t, k in (("Port 3 (X3)", "Port n (Xn)"), ("Eingang 4:", "Eingang n:"), ("Ziel 2:", "Ziel n:"),
                  ("Reiter öffnen ⑥", "Reiter öffnen"), ("▸ Meldungen (3)", "Meldungen"),
                  ("⚠ Prüfliste: 2 Hinweis(e)", "Prüfliste"), ("? Handbuch", "? Handbuch"),
-                 ("3  Werte", "Wizard: Werte"), ("8  Prüfliste und Übertragen", "Wizard: Prüfliste und Übertragen"),
+                 ("3  Werte (zyklisch)", "Wizard: Werte (zyklisch)"), ("8  Prüfliste und Übertragen", "Wizard: Prüfliste und Übertragen"),
                  ("Chart-Zeit [min]:", "Chart-Zeit [min]:"), ("Takt [ms]:", "Takt [ms]:")):
         assert v1122_match(t) == k, (t, v1122_match(t))
     keys = set(k for k, _t, _c in V1122_TIPS)
@@ -42661,17 +42753,1126 @@ def _selftest_v23():
 SELFTEST_STAGES.append(_selftest_v23)
 
 handbook_changes("2.3", """
-- Tooltips überall: rund 150 neue Beschreibungen für Knöpfe, Felder und Auswahlen in Hauptfenster, Wizard (auch die Schritt-Knöpfe), Seiten-Editor, Einstellungen, Lesemodus, In to Out und Stufenschalter – auch für wechselnde Texte wie „Port 3 (X3)“, „Eingang 4:“ oder „Meldungen (2)“
-- Tooltips auf den Spaltenköpfen der Listen, z. B. Lesen, Dashboard, Chart, Aufzeichnung, moneo, OPC UA, Wert, Einheit
+- Tooltips überall: 134 neue Beschreibungen für Knöpfe, Felder und Auswahlen in Hauptfenster, Wizard (auch die Schritt-Knöpfe), Seiten-Editor, Einstellungen, Lesemodus, In to Out und Stufenschalter – auch für wechselnde Texte wie „Port 3 (X3)“, „Eingang 4:“ oder „Meldungen (2)“
+- Tooltips auf den 41 Spaltenköpfen der Listen, z. B. Lesen, Dashboard, Chart, Aufzeichnung, moneo, OPC UA, Wert, Einheit
 - „Hinweise …“ öffnet ein eigenes Fenster im ifm-Stil (dunkel, orange Kopfzeile, Überschriften, Aufzählungen) statt der Windows-Meldung. Darunter stehen automatisch die Beschreibungen aller Spalten, Felder und Knöpfe der Seite
 - Werteliste: ausführliche Hinweise – was Lesen, Dashboard und Chart bewirken, Chart im Detail (Zeitfenster, 120 Punkte, Mittelwert mit Min/Max-Band, nur im RAM) und dass ein Klick auf den Spaltenkopf alle sichtbaren Werte der Spalte umschaltet
 """, """
-- Tooltips everywhere: about 150 new descriptions for buttons, fields and choices in the main window, wizard (also the step buttons), page editor, settings, read mode, In to Out and level switch – also for changing texts like "Port 3 (X3)", "Input 4:" or "Messages (2)"
-- Tooltips on the column headers of the lists, e.g. Read, Dashboard, Chart, Recording, moneo, OPC UA, Value, Unit
+- Tooltips everywhere: 134 new descriptions for buttons, fields and choices in the main window, wizard (also the step buttons), page editor, settings, read mode, In to Out and level switch – also for changing texts like "Port 3 (X3)", "Input 4:" or "Messages (2)"
+- Tooltips on the 41 column headers of the lists, e.g. Read, Dashboard, Chart, Recording, moneo, OPC UA, Value, Unit
 - "Notes …" opens its own window in ifm style (dark, orange header, headings, bullet points) instead of the Windows message. Below, the descriptions of all columns, fields and buttons of the page are listed automatically
 - Value list: detailed notes – what Read, Dashboard and Chart do, the chart in detail (time window, 120 points, mean with min/max band, only in RAM) and that a click on the column header toggles all visible values of the column
 """)
 
+
+
+
+
+
+# ==========================================================================
+#  2.4: Reiter ① = ein Takt, ein getdatamulti; Reiter ② nur auf Anforderung
+# ==========================================================================
+# 1. Alles, was in ① gelesen wird (Haken „Lesen“ oder „auto“), kommt im Takt
+#    aus ① nach global.<root>.Port<n>.in – auch Geraete- und Portwerte wie
+#    Status, Diagnose, Hersteller, Port-Modus und Parameter. Bisher wurden
+#    diese nur im Parameter-Flow gelesen (Port<n>.par, einmal je Bereitschaft
+#    bzw. mit eigener zyklischer Abfrage fuer das Dashboard).
+# 2. Ein getdatamulti je Takt: Digital I/O und die zyklisch gelesenen
+#    pdout-Istwerte haengen jetzt an derselben Poll-Klasse statt eigene
+#    Abfragen zu senden. Lesen der pdout-Istwerte nach Init/Schreiben bleibt.
+# 3. Reiter ② (Parameter-Flow, Port<n>.par): nur noch auf Anforderung lesen
+#    (Knopf, Parameterseite, nach dem Schreiben) – kein automatisches Lesen
+#    mehr je Bereitschaft des Ports.
+# 4. Rohdaten-Modus: ist der HEX-Wert pdin selbst angehakt, steht er ebenfalls
+#    in Port<n>.in (bisher nach dem Entschluesseln verworfen).
+# Der Watchdog (Status aller Ports, Grundlage fuer ready) liest weiter getrennt.
+import copy as _v24_copy
+
+V24 = {"cyc": None, "active": set()}
+V24_POLL_MARK = "// 2.4: answer of the common cyclic getdatamulti"
+V24_FOLD = (("// digital I/O: getdatamulti over mode", "MAP"),       # Digital I/O
+            (V54_READ_MARK, "URLS"))                                  # pdout-Istwerte
+
+
+def v24_write_targets():
+    """Adressen, die Logik, In to Out, Stufenschalter oder Ausgaenge schreiben (bleiben Parameter in .par)."""
+    out = set()
+    for b in list(V55_UI.get("blocks") or []) + list(V58_LOGIC.get("blocks") or []):
+        for t in [b.get("target")] + list(b.get("targets") or []):
+            if str(t or "").startswith("@"):
+                out.add(str(t)[1:])
+    return out
+
+
+def v24_cyc_checked():
+    """Adressen, die in ① gelesen werden: Haken „Lesen“ und „auto“ (Oberflaeche oder Konfigurationsdatei).
+    Schreibziele nicht – sie bleiben Parameter (schreiben + Ruecklesen ueber Port<n>.par)."""
+    if V24.get("cyc") is not None:
+        want = set(V24["cyc"])
+    else:
+        want = set((V55_STATE.get("st") or {}).get("checked") or ())
+        try:
+            want |= set(t[1:] for t in v1222_auto_tokens() if t.startswith("@"))
+        except Exception:
+            _log_exc()
+    return want - v24_write_targets()
+
+
+def v24_cyclic_extra(sel, checked=None):
+    """{adr: Kopie als Prozesswert} fuer gelesene Port-Werte ohne Prozessdaten-Art (Parameter, Status ...)."""
+    want = v24_cyc_checked() if checked is None else set(checked)
+    cand = list(sel or []) + list(V55_STATE.get("points") or [])
+    out = {}
+    for p in cand:
+        if p.adr in want and p.kind == KIND_PARAM and p.readable and p.port is not None \
+                and p.adr not in out:
+            c = _v24_copy.copy(p)
+            c.kind = KIND_PDIN
+            out[p.adr] = c
+    return out
+
+
+def _v55_kind__v24(_next, p):
+    """Zyklisch gelesene Parameter liegen in Port<n>.in (Berechnungen, Logik, Ausgaben, Dashboard)."""
+    if p is not None and p.kind == KIND_PARAM and p.adr in (V24.get("active") or ()):
+        return "in"
+    return _next(p)
+
+
+_v55_kind = compose_layers(_v55_kind, [_v55_kind__v24], '_v55_kind')
+
+
+def _v1218_targets__v24(_next, proj):
+    """Parameter in Port<n>.in: auf der Portseite nur mit Haken Dashboard (wie bisher)."""
+    res = _next(proj)
+    own = set(str(t) for t in V1218.get("par") or [])
+    for adr in sorted(V24.get("active") or ()):
+        p = _v55_point(adr)
+        if p is None or p.port is None or ("@" + adr) in own:
+            continue
+        path = _v55_resolve(proj, "@" + adr) or ""
+        m = re.match(r"^Port(\d+)\.in\.(.+)$", path)
+        if m:
+            res["port"].setdefault(int(m.group(1)), {"hide": set(), "chart": set()})["hide"].add(
+                "in." + m.group(2))
+    return res
+
+
+v1218_targets = compose_layers(v1218_targets, [_v1218_targets__v24], 'v1218_targets')
+
+
+def v24_raw_keep(proj):
+    """Rohdaten-Modus: angehaktes pdin (HEX) nach dem Entschluesseln behalten."""
+    n = 0
+    for t in proj.tabs:
+        for nd in t.nodes:
+            f = nd.get("func", "") if nd.get("type") == "function" else ""
+            if "const _RAW = " not in f:
+                continue
+            spec, a, b = _v14_json_const(f, "_RAW")
+            if not isinstance(spec, dict):
+                continue
+            body = f.split("})();", 1)[1] if "})();" in f else ""
+            hit = False
+            for ra, sp in spec.items():
+                if (json.dumps(ra) + ":") in body and not sp.get("keep"):
+                    sp["keep"] = True
+                    hit = True
+            if hit:
+                nd["func"] = f[:a] + json.dumps(spec, indent=4) + f[b:]
+                n += 1
+    return n
+
+
+V14_JS = V14_JS.replace("        delete p.data[ra];\n",
+                        "        if (!spec.keep) { delete p.data[ra]; }\n")
+
+V24_SCHED_OLD = "if (msg.force !== true && !retry && flow.get(KEY) === since) { return null; }\n"
+V24_SCHED_NEW = ("// 2.4: tab 2 parameters only on request (button, parameter page, after writing)\n"
+                 "if (msg.force !== true) { return null; }\n")
+
+
+def v24_param_on_demand(proj):
+    """Parameter-Scheduler: kein automatisches Lesen je Bereitschaft mehr."""
+    n = 0
+    for t in proj.tabs:
+        for nd in t.nodes:
+            f = nd.get("func", "") if nd.get("type") == "function" else ""
+            if "read parameters once per ready phase" in f and V24_SCHED_OLD in f:
+                nd["func"] = f.replace("read parameters once per ready phase, after writes and on request",
+                                       "read parameters on request and after writes (2.4)", 1) \
+                              .replace(V24_SCHED_OLD, V24_SCHED_NEW, 1)
+                n += 1
+    return n
+
+
+def _v24_classes(proj):
+    """[(PERIOD ms, Takt-Node, Verteilen-Node, Tab)] der Poll-Klassen."""
+    by = dict((n["id"], n) for t in proj.tabs for n in t.nodes)
+    out = []
+    for t in proj.tabs:
+        for lk in t.nodes:
+            f = lk.get("func", "") if lk.get("type") == "function" else ""
+            if "poll class" not in f or "const URLS = " not in f:
+                continue
+            m = re.search(r"const PERIOD = (\d+)", f)
+            nxt = [by.get(w) for w in (lk.get("wires") or [[]])[0]]
+            dist = None
+            for x in nxt:
+                if x is not None and x.get("type") == "link call":
+                    x = next((by.get(w) for w in (x.get("wires") or [[]])[0]), None)
+                if x is not None and "const SECT = " in (x.get("func") or ""):
+                    dist = x
+            if m and dist is not None:
+                out.append((int(m.group(1)), lk, dist, t))
+    return out
+
+
+def v24_fold(proj):
+    """Digital I/O und zyklische pdout-Istwerte in die Poll-Klasse (ein getdatamulti je Takt)."""
+    classes = _v24_classes(proj)
+    if not classes:
+        return []
+    by = dict((n["id"], n) for t in proj.tabs for n in t.nodes)
+    done, changed = [], set()
+    for t in list(proj.tabs):
+        for inj in [n for n in t.nodes if n.get("type") == "inject" and str(n.get("repeat") or "").strip()]:
+            try:
+                sec = float(str(inj["repeat"]).replace(",", "."))
+            except ValueError:
+                continue
+            for fid in list((inj.get("wires") or [[]])[0]):
+                fn = by.get(fid)
+                code = (fn or {}).get("func") or ""
+                kind = next((k for mark, k in V24_FOLD if mark in code), None)
+                if fn is None or kind is None or V24_POLL_MARK in code:
+                    continue
+                lc = by.get(((fn.get("wires") or [[]])[0] or [None])[0])
+                if lc is None or lc.get("type") != "link call":
+                    continue
+                val = _v14_json_const(code, kind)[0]
+                if kind == "URLS":
+                    urls = list(val or [])
+                else:
+                    urls = [a for r in (val or {}).values() for a in (r or {}).values()]
+                urls = [u for u in urls if isinstance(u, str)]
+                if not urls:
+                    continue
+                ms = sec * 1000.0
+                per, lock, dist, ptab = min(classes, key=lambda c: (abs(c[0] - ms), c[0]))
+                # Takt: Adressen dazu
+                cur, a, b = _v14_json_const(lock["func"], "URLS")
+                cur = list(cur) + [u for u in urls if u not in cur]
+                lock["func"] = lock["func"][:a] + json.dumps(cur, indent=4) + lock["func"][b:]
+                # Verteilen: eigener Abschnitt, eigener Ausgang
+                sect, a, b = _v14_json_const(dist["func"], "SECT")
+                sect = list(sect) + [urls]
+                dist["func"] = dist["func"][:a] + json.dumps(sect, indent=4) + dist["func"][b:]
+                lo, li, rs = _nid(), _nid(), _nid()
+                dist["outputs"] = len(sect)
+                dist["wires"] = list(dist.get("wires") or []) + [[lo]]
+                ptab.nodes.append({"id": lo, "type": "link out", "z": ptab.id,
+                                   "name": "-> " + t.label, "mode": "link", "links": [li],
+                                   "x": int(dist.get("x", 600)) + 220,
+                                   "y": int(dist.get("y", 100)) + 40 * len(sect), "wires": []})
+                t.nodes.append({"id": li, "type": "link in", "z": t.id,
+                                "name": proj.t("<- Poll-Klassen"), "links": [lo],
+                                "x": int(inj.get("x", 120)), "y": int(inj.get("y", 100)) + 40, "wires": [[rs]]})
+                restore = (V24_POLL_MARK + " (%d ms) -> as if requested by '%s'\n"
+                           "const _resp = msg.payload, _sc = msg.statusCode;\n"
+                           "const _b = (function (msg) {\n%s\n})({});\n"
+                           "if (!_b) { return null; }\n"
+                           "const out = Object.assign({}, _b, { payload: _resp, statusCode: _sc });\n"
+                           "delete out.headers;\n"
+                           "return out;" % (per, fn.get("name") or "", code))
+                proj.n_fn(t, rs, proj.t("Poll-Klasse -> %s") % (fn.get("name") or ""), restore,
+                          int(inj.get("y", 100)) + 40, int(fn.get("x", 400)), list((lc.get("wires") or [[]])[0]))
+                inj["wires"] = [[w for w in inj["wires"][0] if w != fid]]
+                done.append((t.label, fn.get("name"), per, len(urls)))
+                changed.update([t.id, ptab.id])
+            if not (inj.get("wires") or [[]])[0]:
+                t.nodes[:] = [n for n in t.nodes if n is not inj]
+    for t in proj.tabs:
+        if t.id in changed:
+            try:
+                layout_tab(t)
+            except Exception:
+                _log_exc()
+    return done
+
+
+def _build_project__v24(_next, *args, **kwargs):
+    args = list(args)
+    sel = list(args[1] if len(args) > 1 else (kwargs.get("selection") or []))
+    extra = v24_cyclic_extra(sel)
+    have = set(id(p) for p in sel)
+    add = [c for c in extra.values() if id(c) not in have]
+    if add:
+        sel = sel + add
+        if len(args) > 1:
+            args[1] = sel
+        else:
+            kwargs["selection"] = sel
+    V24["active"] = set(extra)
+    try:
+        proj = _next(*args, **kwargs)
+        for f in (v24_raw_keep, v24_param_on_demand, v24_fold):
+            try:
+                proj._v24 = getattr(proj, "_v24", {})
+                proj._v24[f.__name__] = f(proj)
+            except Exception:
+                _log_exc()
+    finally:
+        V24["active"] = set()
+    return proj
+
+
+build_project = compose_layers(build_project_base, list(build_project.layer_funcs[1:]) + [_build_project__v24],
+                               'build_project')
+
+
+def _build_from_config__v24(_next, cfg, host=None):
+    """2.4: „Lesen“ aus ① = cfg["checked"] (ohne Oberflaeche)."""
+    keep = V24.get("cyc")
+    V24["cyc"] = set((cfg or {}).get("checked") or ()) if isinstance(cfg, dict) else None
+    try:
+        return _next(cfg, host)
+    finally:
+        V24["cyc"] = keep
+
+
+build_from_config = compose_layers(build_from_config, [_build_from_config__v24], 'build_from_config')
+
+
+def _v1156_par_ms__v24(_next):
+    """2.4: Parameter in ① laufen im selben getdatamulti – also im Takt aus ① (kein Minimum 1 s)."""
+    return int(v1223_ms())
+
+
+v1156_par_ms = compose_layers(v1156_par_ms, [_v1156_par_ms__v24], 'v1156_par_ms')
+
+V1155_TX["params_hint"] = ("Parameter (azyklisch): werden nur auf Anforderung gelesen (Knopf, Parameterseite) und "
+                           "nach dem Schreiben. Zyklisch im Takt: in ① bei „Lesen“ anhaken. "
+                           "IODD-Parameter mit Index/Subindex: Reiter ② Parameter.")
+EN.update({
+    V1155_TX["params_hint"]: "Parameters (acyclic): read only on request (button, parameter page) and after writing. "
+                             "Cyclically at the rate: check \"Read\" in ①. "
+                             "IODD parameters with index/subindex: tab ② Parameters.",
+    "Poll-Klasse -> %s": "poll class -> %s",
+})
+
+
+def _selftest_v24():
+    R = "ifm-AL1591-pt"
+    D = R + "/iolinkmaster/port[%d]/iolinkdevice"
+
+    def dn(a, i, t="number", acc="r"):
+        return {"type": "data", "identifier": i, "adr": a, "format": {"type": t}, "access": acc,
+                "subs": [{"type": "service", "identifier": "getdata"}]}
+    tree = {"type": "device", "identifier": R, "adr": R, "subs": [
+        dn(D % 1 + "/pdin_interpreted/Pressure", "Pressure"), dn(D % 1 + "/pdin_interpreted/OUT1", "OUT1", "boolean"),
+        dn(D % 1 + "/vendorid", "vendorid"), dn(D % 1 + "/productname", "productname", "string"),
+        dn(R + "/iolinkmaster/port[1]/mode", "mode"),
+        dn(D % 2 + "/pdin_interpreted/Level", "Level"), dn(D % 2 + "/status", "status")]}
+    pts, acy, rid = parse_tree(tree)
+    by = dict((p.leaf, p) for p in pts)
+    assert by["vendorid"].kind == KIND_PARAM and by["Pressure"].kind == KIND_PDIN
+    chk = [by[k].adr for k in ("Pressure", "OUT1", "vendorid", "productname", "mode", "Level")]
+    keep = (V55_STATE.get("points"), V55_STATE.get("st"), V55_STATE.get("root"), dict(V516.get("rates") or {}),
+            V516.get("default_ms"), list(V1218.get("par") or []), list(V1218.get("hide") or []))
+    try:
+        V55_STATE["points"], V55_STATE["root"] = pts, rid
+        V55_STATE["st"] = {"checked": set(chk), "acy_checked": set([by["status"].adr])}   # status: nur ②
+        V516["default_ms"], V516["rates"] = 100, {}
+        V1218["par"], V1218["hide"] = ["@" + by["vendorid"].adr], []
+        sel = selection_from(pts, chk, [by["status"].adr])
+        pr = build_project("localhost", sel, acyclic_ports=acy, root_name="AL15",
+                           watchdog_ports=range(1, 9), master_id=rid)
+        path = _v55_resolve(pr, "@" + by["productname"].adr)
+        assert path is not None and ".par." in path, "ausserhalb des Exports gilt wieder par: %s" % path
+    finally:
+        V55_STATE["points"], V55_STATE["st"], V55_STATE["root"] = keep[:3]
+        V516["rates"], V516["default_ms"] = keep[3], keep[4]
+        V1218["par"], V1218["hide"] = keep[5], keep[6]
+    cls = {}
+    for t in pr.tabs:
+        for nd in t.nodes:
+            f = nd.get("func", "") if nd.get("type") == "function" else ""
+            if "poll class" in f and "const URLS = " in f:
+                cls[int(re.search(r"const PERIOD = (\d+)", f).group(1))] = _v14_json_const(f, "URLS")[0]
+
+    def rel(k):
+        return pr.addr(by[k])
+    assert list(cls) == [100], cls                                  # ein Takt, ein getdatamulti
+    for k in ("Pressure", "OUT1", "Level", "vendorid", "productname", "mode"):
+        assert rel(k) in cls[100], k
+    assert rel("status") not in cls[100], "② darf nicht zyklisch werden"
+    stores = [nd["func"] for t in pr.tabs for nd in t.nodes if nd.get("type") == "function"
+              and "store process data in global" in nd.get("func", "")]
+    for k in ("vendorid", "productname", "mode"):
+        assert any(json.dumps(rel(k)) + ":" in f for f in stores), k
+    # ② nur auf Anforderung
+    sch = [nd["func"] for t in pr.tabs for nd in t.nodes if nd.get("type") == "function"
+           and "read parameters on request and after writes (2.4)" in nd.get("func", "")]
+    assert sch and all(V24_SCHED_NEW in f and V24_SCHED_OLD not in f for f in sch), "Scheduler"
+    # keine eigene zyklische Parameterabfrage fuer das Dashboard mehr
+    assert not getattr(pr, "_v1156_cyc", None), pr._v1156_cyc
+    # Rohdaten: angehaktes pdin bleibt nach dem Entschluesseln erhalten
+    assert "if (!spec.keep) { delete p.data[ra]; }" in V14_JS
+    assert V24.get("cyc") is None and not V24.get("active")
+    # Schreibziele (Logik, In to Out, Stufenschalter) bleiben Parameter
+    keep_l = list(V58_LOGIC.get("blocks") or [])
+    try:
+        V58_LOGIC["blocks"] = [{"type": "output", "name": "X", "src": "Logic.A", "target": "@" + by["mode"].adr},
+                               {"type": "levels", "targets": ["@" + by["vendorid"].adr, "Port1.DO4"]}]
+        V24["cyc"] = set(chk)
+        w = v24_cyc_checked()
+        assert by["mode"].adr not in w and by["vendorid"].adr not in w and by["productname"].adr in w, w
+    finally:
+        V58_LOGIC["blocks"], V24["cyc"] = keep_l, None
+    print("  2.4           : ok (① = 1 Poll-Klasse 100 ms mit %d Adressen inkl. Geräte-/Portwerte -> Port<n>.in; "
+          "② nur auf Anforderung; pdin im Rohmodus)" % len(cls[100]))
+
+
+SELFTEST_STAGES.append(_selftest_v24)
+
+# ==========================================================================
+#  2.4: fehlende Paletten (Dashboard 2.0, OPC UA) offline auf das AL15 bringen
+#  Beim Übertragen: fehlt z. B. ui-base in Node-RED, wird die Offline-Palette
+#  (npm-pack-tgz mit allen Abhängigkeiten) über die Admin-API hochgeladen
+#  (POST /nodes, Feld „tarball“). Node-RED installiert sie (ca. 3 min auf dem AL15).
+# ==========================================================================
+import glob as _v24_glob
+import hashlib as _v24_hashlib
+import http.client as _v24_httpc
+import tarfile as _v24_tarfile
+
+# (Node-Typ, npm-Modul, Anzeige, Dateimuster)
+V24_PALS = (("ui-base", "@flowfuse/node-red-dashboard", "Dashboard 2.0", "*node-red-dashboard*.tgz"),
+            ("OpcUa-Server", "node-red-contrib-opcua", "OPC UA", "*node-red-contrib-opcua*.tgz"))
+V24_PAL = {"timeout": 900, "approx_s": 180, "chunk": 262144, "settle_s": 30, "poll_s": 3, "dirs": None,
+           "frac": None}                       # frac: Fortschritt 0..1 für den Balken im Fenster (None = aus)
+V24_TX = {
+    "upload": "Offline-Palette %s hochladen: %d %% (%.1f von %.1f MB)",
+    "install": "Node-RED installiert %s auf dem AL15 … %s  (dauert ca. 3 min, bitte warten)",
+    "slow": "Node-RED installiert %s auf dem AL15 … %s  (dauert länger als üblich, bitte warten – höchstens 15 min)",
+    "verify": "prüfe %s in Node-RED …",
+    "missing": "%s fehlt auf dem AL15 – wird beim Übertragen aus der Offline-Palette installiert (ca. 3 min): %s",
+    "nofile": "%s fehlt auf dem AL15. Offline-Palette (%s) nicht gefunden – beim Übertragen kann sie ausgewählt werden.",
+    "ask": "%s (%s) fehlt in Node-RED auf dem AL15.\n\nOffline-Palette jetzt installieren?\n%s\n%s %s · %.1f MB\n\n"
+           "Das dauert ca. 3 min. Danach werden die Flows übertragen.",
+    "ask_pick": "%s (%s) fehlt in Node-RED auf dem AL15.\n\nDie Offline-Palette (%s) liegt nicht neben dem Programm "
+                "und nicht in Downloads. Jetzt auswählen?",
+    "pick": "Offline-Palette für %s auswählen",
+    "done": "%s %s auf dem AL15 installiert (%s).",
+    "already": "%s war auf dem AL15 bereits installiert.",
+    "bad_tgz": "Keine Node-RED-Palette (tgz): %s",
+    "wrong": "Die Datei %s enthält %s, erwartet wird %s.",
+    "sha": "Prüfsumme stimmt nicht mit %s überein: Datei beschädigt oder unvollständig.",
+    "fail": "Installation von %s fehlgeschlagen (HTTP %s): %s",
+    "hint": "Abhilfe: im Node-RED-Editor Menü → Palette verwalten → Installieren → Hochladen (tgz), danach Node-RED "
+            "neu starten.",
+    "notloaded": "%s ist installiert, aber Node-RED meldet die Node-Typen noch nicht. Bitte Node-RED neu starten "
+                 "(IoT Core Visualizer) und erneut übertragen.",
+}
+_v1219_tr({
+    V24_TX["upload"]: "Uploading offline palette %s: %d %% (%.1f of %.1f MB)",
+    V24_TX["install"]: "Node-RED is installing %s on the AL15 … %s  (takes about 3 min, please wait)",
+    V24_TX["slow"]: "Node-RED is installing %s on the AL15 … %s  (takes longer than usual, please wait – at most 15 min)",
+    V24_TX["verify"]: "checking %s in Node-RED …",
+    V24_TX["missing"]: "%s is missing on the AL15 – it will be installed from the offline palette during the "
+                       "transfer (about 3 min): %s",
+    V24_TX["nofile"]: "%s is missing on the AL15. Offline palette (%s) not found – it can be selected during the "
+                      "transfer.",
+    V24_TX["ask"]: "%s (%s) is missing in Node-RED on the AL15.\n\nInstall the offline palette now?\n%s\n%s %s · "
+                   "%.1f MB\n\nThis takes about 3 min. The flows are transferred afterwards.",
+    V24_TX["ask_pick"]: "%s (%s) is missing in Node-RED on the AL15.\n\nThe offline palette (%s) is neither next to "
+                        "the program nor in Downloads. Select it now?",
+    V24_TX["pick"]: "Select offline palette for %s",
+    V24_TX["done"]: "%s %s installed on the AL15 (%s).",
+    V24_TX["already"]: "%s was already installed on the AL15.",
+    V24_TX["bad_tgz"]: "Not a Node-RED palette (tgz): %s",
+    V24_TX["wrong"]: "The file %s contains %s, expected %s.",
+    V24_TX["sha"]: "Checksum does not match %s: file damaged or incomplete.",
+    V24_TX["fail"]: "Installing %s failed (HTTP %s): %s",
+    V24_TX["hint"]: "Remedy: in the Node-RED editor menu → Manage palette → Install → Upload (tgz), then restart "
+                    "Node-RED.",
+    V24_TX["notloaded"]: "%s is installed, but Node-RED does not report its node types yet. Please restart Node-RED "
+                         "(IoT Core Visualizer) and transfer again.",
+    "Alle Dateien": "All files",
+})
+
+
+def v24_mmss(sec):
+    sec = max(0, int(sec))
+    return "%d:%02d" % (sec // 60, sec % 60)
+
+
+def v24_pal_info(path):
+    """tgz prüfen: Paketname, Version, Größe, Node-Typen, sha256 (gegen <datei>.sha256, falls vorhanden)."""
+    pk = None
+    try:
+        with _v24_tarfile.open(path, "r:gz") as tf:
+            for m in tf:
+                if m.isfile() and m.name.lstrip("./") == "package/package.json":
+                    pk = json.load(tf.extractfile(m))
+                    break
+    except (OSError, EOFError, _v24_tarfile.TarError, ValueError) as ex:
+        raise RuntimeError(L(V24_TX["bad_tgz"]) % ("%s (%s)" % (path, ex)))
+    if not isinstance(pk, dict) or not pk.get("name"):
+        raise RuntimeError(L(V24_TX["bad_tgz"]) % path)
+    h = _v24_hashlib.sha256()
+    with open(path, "rb") as fh:
+        for blk in iter(lambda: fh.read(1048576), b""):
+            h.update(blk)
+    sha, sha_ok = h.hexdigest(), None
+    if os.path.isfile(path + ".sha256"):
+        with open(path + ".sha256", "r", encoding="utf-8", errors="replace") as fh:
+            want = re.findall(r"\b[0-9a-fA-F]{64}\b", fh.read())
+        sha_ok = bool(want) and want[0].lower() == sha
+    nodes = (pk.get("node-red") or {}).get("nodes") if isinstance(pk.get("node-red"), dict) else None
+    return {"path": path, "name": str(pk["name"]), "version": str(pk.get("version") or "?"),
+            "size": os.path.getsize(path), "sha256": sha, "sha_ok": sha_ok,
+            "types": sorted(nodes) if isinstance(nodes, dict) else []}
+
+
+def v24_pal_dirs():
+    """Suchorte: gemerkter Ordner (und darüber), Programmordner, Downloads – jeweils mit Unterordnern."""
+    if V24_PAL["dirs"] is not None:
+        base = list(V24_PAL["dirs"])
+    else:
+        base = []
+        try:
+            d = (load_config_base() or {}).get("palette_dir")
+            if d:
+                base += [d, os.path.dirname(d)]
+        except Exception:
+            _log_exc()
+        for fn in (app_dir, fin_downloads):
+            try:
+                base.append(fn())
+            except Exception:
+                _log_exc()
+    out, seen = [], set()
+    for d in base:
+        if not d or not os.path.isdir(d):
+            continue
+        subs = [d]
+        try:
+            subs += sorted(e.path for e in os.scandir(d) if e.is_dir())
+        except OSError:
+            pass
+        for s in subs:
+            k = os.path.normcase(os.path.abspath(s))
+            if k not in seen:
+                seen.add(k)
+                out.append(s)
+    return out
+
+
+def v24_pal_find(module, pattern):
+    """Neueste passende tgz (zuerst die zuletzt gewählte Datei)."""
+    if V24_PAL["dirs"] is None:
+        try:
+            f = ((load_config_base() or {}).get("palettes") or {}).get(module)
+            if f and os.path.isfile(f):
+                return f
+        except Exception:
+            _log_exc()
+    hits = []
+    for d in v24_pal_dirs():
+        hits += [os.path.normpath(f) for f in _v24_glob.glob(os.path.join(d, pattern)) if os.path.isfile(f)]
+    hits.sort(key=lambda f: os.path.getmtime(f), reverse=True)
+    return hits[0] if hits else None
+
+
+def v24_pal_remember(module, path):
+    try:
+        cfg = load_config_base() or {}
+        pals = cfg.get("palettes") if isinstance(cfg.get("palettes"), dict) else {}
+        pals[module] = path
+        cfg["palettes"], cfg["palette_dir"] = pals, os.path.dirname(path)
+        save_config_base(cfg)
+    except Exception:
+        _log_exc()
+
+
+def v24_pal_needed(new, types):
+    """Paletten, deren Node-Typ die Flows brauchen, die in Node-RED aber fehlen."""
+    if types is None:
+        return []
+    used = set(n.get("type") for n in new)
+    return [p for p in V24_PALS if p[0] in used and p[0] not in types]
+
+
+def v24_pal_check_lines(new, types):
+    out = []
+    for _t, mod, label, pat in v24_pal_needed(new, types):
+        f = v24_pal_find(mod, pat)
+        out.append(L(V24_TX["missing"]) % (label, os.path.basename(f)) if f else L(V24_TX["nofile"]) % (label, pat))
+    return out
+
+
+def v24_pal_rest(miss, pal):
+    """Fehlende Node-Typen, die nach der Installation der Paletten noch fehlen."""
+    if not pal:
+        return miss
+    cover, dash = set(), False
+    for x in pal:
+        cover.update(x.get("types") or [])
+        cover.add(x.get("type"))
+        dash = dash or str(x.get("name")).endswith("node-red-dashboard")
+    return [m for m in miss if m not in cover and not (dash and str(m).startswith("ui-"))]
+
+
+def v24_pal_ask(d, title, new, types):
+    """Vor dem Übertragen: fehlende Paletten installieren? [] = nichts, False = abbrechen."""
+    from tkinter import messagebox, filedialog
+    out = []
+    for t, mod, label, pat in v24_pal_needed(new, types):
+        f = v24_pal_find(mod, pat)
+        if not f:
+            if not messagebox.askyesno(title, L(V24_TX["ask_pick"]) % (label, mod, pat), parent=d):
+                continue
+            f = filedialog.askopenfilename(parent=d, title=L(V24_TX["pick"]) % label,
+                                           filetypes=[("Node-RED-Palette", "*.tgz"), (L("Alle Dateien"), "*.*")])
+            if not f:
+                continue
+        try:
+            info = v24_pal_info(f)
+            if info["name"] != mod:
+                raise RuntimeError(L(V24_TX["wrong"]) % (f, info["name"], mod))
+            if info["sha_ok"] is False:
+                raise RuntimeError(L(V24_TX["sha"]) % (f + ".sha256"))
+        except RuntimeError as ex:
+            messagebox.showerror(title, str(ex), parent=d)
+            return False
+        q = L(V24_TX["ask"]) % (label, mod, f, info["name"], info["version"], info["size"] / 1048576.0)
+        if not messagebox.askyesno(title, q, parent=d):
+            continue
+        v24_pal_remember(mod, f)
+        info.update(label=label, type=t)
+        out.append(info)
+    return out
+
+
+def v24_upload(adm, info, say):
+    """tgz als multipart/form-data (Feld „tarball“) an POST /nodes; Fortschritt über say()."""
+    label = info.get("label") or info["name"]
+    boundary = "----AL15FlowBuilder%s" % _v24_hashlib.sha1(info["sha256"].encode("ascii")).hexdigest()[:16]
+    head = ('--%s\r\nContent-Disposition: form-data; name="tarball"; filename="%s"\r\n'
+            'Content-Type: application/gzip\r\n\r\n' % (boundary, os.path.basename(info["path"]))).encode("utf-8")
+    tail = ("\r\n--%s--\r\n" % boundary).encode("ascii")
+    size = os.path.getsize(info["path"])
+    if adm.scheme == "https":
+        conn = _v24_httpc.HTTPSConnection(adm.host, adm.port, timeout=V24_PAL["timeout"],
+                                          context=tls_context(adm.verify_ssl, adm.ca_file))
+    else:
+        conn = _v24_httpc.HTTPConnection(adm.host, adm.port, timeout=V24_PAL["timeout"])
+    mb = size / 1048576.0
+    try:
+        conn.putrequest("POST", "/nodes")
+        conn.putheader("Content-Type", "multipart/form-data; boundary=" + boundary)
+        conn.putheader("Content-Length", str(len(head) + size + len(tail)))
+        conn.putheader("Accept", "application/json")
+        if adm.token:
+            conn.putheader("Authorization", "Bearer " + adm.token)
+        conn.endheaders()
+        conn.send(head)
+        sent, last = 0, -1
+        say(L(V24_TX["upload"]) % (label, 0, 0.0, mb))
+        with open(info["path"], "rb") as fh:
+            for blk in iter(lambda: fh.read(V24_PAL["chunk"]), b""):
+                conn.send(blk)
+                sent += len(blk)
+                pct = int(sent * 100 / max(1, size))
+                V24_PAL["frac"] = 0.1 * sent / max(1, size)          # Hochladen = erste 10 %
+                if pct != last:
+                    last = pct
+                    say(L(V24_TX["upload"]) % (label, pct, sent / 1048576.0, mb))
+        conn.send(tail)
+        stop, t0 = _v1226_threading.Event(), _v1226_time.time()
+
+        def tick():                                   # Node-RED antwortet erst nach npm install
+            while True:
+                el = _v1226_time.time() - t0
+                V24_PAL["frac"] = 0.1 + 0.85 * min(1.0, el / max(1, V24_PAL["approx_s"]))
+                if el <= V24_PAL["approx_s"]:
+                    say(L(V24_TX["install"]) % (label, v24_mmss(el)))
+                else:
+                    say(L(V24_TX["slow"]) % (label, v24_mmss(el)))
+                if stop.wait(1.0):
+                    return
+        th = _v1226_threading.Thread(target=tick, daemon=True)
+        th.start()
+        try:
+            r = conn.getresponse()
+            status, raw = r.status, r.read()
+        finally:
+            stop.set()
+            th.join(2)
+    finally:
+        conn.close()
+    txt = raw.decode("utf-8", "replace")
+    try:
+        res = json.loads(txt) if txt.strip() else None
+    except ValueError:
+        res = txt
+    return status, res
+
+
+def v24_install_palette(adm, info, user="", password="", say=None):
+    """Palette auf dem AL15 installieren und prüfen, dass Node-RED die Node-Typen kennt."""
+    say = say or (lambda _t: None)
+    label = info.get("label") or info["name"]
+    if not v1226_connect(adm, user, password):
+        raise RuntimeError(L(V1153_TX["denied"]) or L("Anmeldung nötig: Benutzer und Passwort des Node-RED-Editors "
+                                                      "eingeben, dann „Verbindung prüfen“."))
+    t0 = _v1226_time.time()
+    try:
+        status, res = v24_upload(adm, info, say)
+        msg = (res.get("message") or res.get("code") or res.get("error")) if isinstance(res, dict) else res
+        already = status in (400, 409) and "already" in str(json.dumps(res)).lower()
+        if status not in (200, 201, 204) and not already:
+            raise RuntimeError(L(V24_TX["fail"]) % (label, status, str(msg or "")[:200]) + "\n" + L(V24_TX["hint"]))
+        V24_PAL["frac"] = 0.97
+        say(L(V24_TX["verify"]) % label)
+        end = _v1226_time.time() + V24_PAL["settle_s"]
+        while info.get("type") and info["type"] not in adm.types():
+            if _v1226_time.time() >= end:
+                raise RuntimeError(L(V24_TX["notloaded"]) % label)
+            _v1226_time.sleep(V24_PAL["poll_s"])
+        return {"label": label, "name": info["name"], "version": info["version"], "already": already,
+                "seconds": int(_v1226_time.time() - t0)}
+    finally:
+        V24_PAL["frac"] = None
+        adm.revoke()
+
+
+def v24_pal_bar(status, prog):
+    """Fortschrittsbalken unter der Statuszeile, solange eine Palette hochgeladen/installiert wird."""
+    from tkinter import ttk
+    pb = ttk.Progressbar(status.master, mode="determinate", maximum=100, length=420)
+    old, box = prog["say"], {"on": False}
+
+    def say(t):
+        old(t)
+        f = V24_PAL["frac"]
+        if f is None:
+            if box["on"]:
+                pb.pack_forget()
+                box["on"] = False
+            return
+        if not box["on"]:
+            pb.pack(anchor="w", pady=(0, 8), after=status)
+            box["on"] = True
+        pb["value"] = max(0.0, min(100.0, f * 100.0))
+    prog["say"] = say
+    V24_PAL["frac"] = 0.0
+    say(status.cget("text"))
+    return pb
+
+
+def v24_pal_done_lines(lst):
+    out = []
+    for x in lst or []:
+        out.append(L(V24_TX["already"]) % x["label"] if x.get("already")
+                   else L(V24_TX["done"]) % (x["label"], x["version"], v24_mmss(x["seconds"])))
+    return out
+
+
+def _v24_fake_install(h, state, raw):
+    """Node-RED-Ersatz (Selbsttest): POST /nodes mit tgz annehmen und die Node-Typen „laden“."""
+    import io as _io
+    m = re.search(r"boundary=(\S+)", h.headers.get("Content-Type") or "")
+    if not m or b'name="tarball"' not in raw:
+        return h._send(400, {"error": "invalid_request", "message": "Invalid request"})
+    state["uploads"] = state.get("uploads", 0) + 1
+    if state.get("pal_fail"):
+        return h._send(400, {"error": "invalid_request", "message": "Invalid request"})
+    if state.get("pal_already"):
+        return h._send(400, {"code": "module_already_loaded", "message": "Module already loaded"})
+    data = raw[raw.index(b"\r\n\r\n") + 4:raw.rindex(b"\r\n--" + m.group(1).encode("ascii") + b"--")]
+    with _v24_tarfile.open(fileobj=_io.BytesIO(data), mode="r:gz") as tf:
+        pk = json.load(tf.extractfile("package/package.json"))
+    state["pal_sha"] = _v24_hashlib.sha256(data).hexdigest()
+    _v1226_time.sleep(state.get("pal_delay", 0))
+    if not state.get("pal_noload"):
+        state["dash_types"] = list(state["dash_types"]) + sorted(pk["node-red"]["nodes"])
+    return h._send(200, {"name": pk["name"], "version": pk["version"], "nodes": []})
+
+
+def _selftest_v24_pal():
+    import tempfile
+    import shutil
+    import io as _io
+    tmp = tempfile.mkdtemp(prefix="al15pal_")
+    keep = dict(V24_PAL)
+
+    def mk(path, name, version, nodes, filler=0):
+        with _v24_tarfile.open(path, "w:gz") as tf:
+            for nm, data in (("package/package.json", json.dumps({"name": name, "version": version,
+                                                                    "node-red": {"nodes": nodes}}).encode()),
+                             ("package/filler.bin", os.urandom(filler))):
+                ti = _v24_tarfile.TarInfo(nm)
+                ti.size = len(data)
+                tf.addfile(ti, _io.BytesIO(data))
+        return path
+    try:
+        sub = os.path.join(tmp, "flowfuse-node-red-dashboard-9.9.9-offline")
+        os.makedirs(sub)
+        tgz = mk(os.path.join(sub, "flowfuse-node-red-dashboard-9.9.9-offline.tgz"), "@flowfuse/node-red-dashboard",
+                 "9.9.9", {"ui-base": "a.js", "ui-page": "b.js", "ui-gauge": "c.js"}, filler=300000)
+        V24_PAL.update(dirs=[tmp], chunk=65536, settle_s=0.3, poll_s=0.1)
+        # 1) suchen und prüfen
+        assert v24_pal_find("@flowfuse/node-red-dashboard", V24_PALS[0][3]) == tgz
+        assert v24_pal_find("node-red-contrib-opcua", V24_PALS[1][3]) is None
+        info = v24_pal_info(tgz)
+        assert (info["name"], info["version"], info["sha_ok"]) == ("@flowfuse/node-red-dashboard", "9.9.9", None)
+        assert info["types"] == ["ui-base", "ui-gauge", "ui-page"], info
+        with open(tgz + ".sha256", "w") as fh:
+            fh.write("%s  %s\n" % (info["sha256"], os.path.basename(tgz)))
+        assert v24_pal_info(tgz)["sha_ok"] is True
+        with open(tgz + ".sha256", "w") as fh:
+            fh.write("0" * 64)
+        assert v24_pal_info(tgz)["sha_ok"] is False
+        os.remove(tgz + ".sha256")
+        bad = os.path.join(tmp, "kaputt.tgz")
+        with open(bad, "wb") as fh:
+            fh.write(b"kein gzip")
+        try:
+            v24_pal_info(bad)
+            raise AssertionError("kaputte tgz angenommen")
+        except RuntimeError:
+            pass
+        # 2) wann nötig, was danach noch fehlt
+        new = [{"type": "tab"}, {"type": "ui-base"}, {"type": "ui-gauge"}, {"type": "function"}]
+        assert [p[1] for p in v24_pal_needed(new, {"function"})] == ["@flowfuse/node-red-dashboard"]
+        assert v24_pal_needed(new, {"function", "ui-base"}) == [] and v24_pal_needed(new, None) == []
+        lines = v24_pal_check_lines(new, {"function"})
+        assert len(lines) == 1 and os.path.basename(tgz) in lines[0], lines
+        info.update(label="Dashboard 2.0", type="ui-base")
+        assert v24_pal_rest(["ui-base", "ui-gauge", "ui-chart", "OpcUa-Server"], [info]) == ["OpcUa-Server"]
+        assert v24_pal_rest(["ui-base"], []) == ["ui-base"]
+        # 3) Installation gegen den Node-RED-Ersatz
+        st = {"log": [], "rev": "rev1", "flows": [], "version": "4.1.4", "revoked": 0, "dash_types": [],
+              "pal_delay": 1.3}
+        srv = _v1226_fake_nodered(st)
+        port = srv.server_address[1]
+        try:
+            said = []
+            res = v24_install_palette(NodeRedAdmin("127.0.0.1", port), info, "admin", "pw", say=said.append)
+            assert res["version"] == "9.9.9" and not res["already"], res
+            assert "ui-base" in st["dash_types"] and st["pal_sha"] == info["sha256"] and st["revoked"] == 1
+            post = [x for x in st["log"] if x[0] == "POST" and x[1] == "/nodes"][-1]
+            assert post[2]["authorization"] == "Bearer TOK1" and post[2]["content-type"].startswith(
+                "multipart/form-data; boundary="), post[2]
+            up = [x for x in said if x.startswith(L(V24_TX["upload"]).split("%s")[0])]
+            assert len(up) > 3 and " 100 %" in up[-1], up
+            ins = [x for x in said if x.startswith(L(V24_TX["install"]).split("%s")[0])]
+            assert any("0:01" in x for x in ins) and V24_PAL["frac"] is None, said
+            assert said[-1] == L(V24_TX["verify"]) % "Dashboard 2.0", said[-1]
+            assert v24_pal_needed(new, set(st["dash_types"])) == []
+            txt = v24_pal_done_lines([res])
+            assert txt == [L(V24_TX["done"]) % ("Dashboard 2.0", "9.9.9", v24_mmss(res["seconds"]))], txt
+            st.update(pal_delay=0, pal_already=True)
+            res2 = v24_install_palette(NodeRedAdmin("127.0.0.1", port), info, "admin", "pw")
+            assert res2["already"] and v24_pal_done_lines([res2]) == [L(V24_TX["already"]) % "Dashboard 2.0"]
+            st.update(pal_already=False, pal_fail=True)
+            try:
+                v24_install_palette(NodeRedAdmin("127.0.0.1", port), info, "admin", "pw")
+                raise AssertionError("Fehler beim Installieren nicht gemeldet")
+            except RuntimeError as ex:
+                assert "HTTP 400" in str(ex) and L(V24_TX["hint"]) in str(ex), ex
+            st.update(pal_fail=False, pal_noload=True, dash_types=[])
+            try:
+                v24_install_palette(NodeRedAdmin("127.0.0.1", port), info, "admin", "pw")
+                raise AssertionError("nicht geladene Palette nicht gemeldet")
+            except RuntimeError as ex:
+                assert L(V24_TX["notloaded"]) % "Dashboard 2.0" == str(ex), ex
+            try:
+                v24_install_palette(NodeRedAdmin("127.0.0.1", port), info)
+                raise AssertionError("ohne Anmeldung installiert")
+            except RuntimeError:
+                pass
+            assert st["revoked"] == 4 and st["uploads"] == 4, st
+        finally:
+            srv.shutdown()
+            srv.server_close()
+    finally:
+        V24_PAL.clear()
+        V24_PAL.update(keep)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+SELFTEST_STAGES.append(_selftest_v24_pal)
+
+# 2.4: Wizard Schritt 3 heißt „Werte (zyklisch)“ (Reiter ①, im Takt gelesen) – Abgrenzung zu ② Parameter
+V1222_STEPS = tuple((k, "Werte (zyklisch)" if k == "values" else t) for k, t in V1222_STEPS)
+_v1219_tr({"Werte (zyklisch)": "Values (cyclic)"})
+
+
+# ==========================================================================
+#  2.4: Fenster auf dem Bildschirm des Hauptfensters, Sprachwechsel bleibt
+#       auf dem Bildschirm, Performance-Seite mit sofortiger Rueckmeldung
+# ==========================================================================
+# 1. Dialoge, Handbuch, Wizard, Hinweise und Tooltips richten sich nach dem
+#    Arbeitsbereich des Bildschirms, auf dem das aufrufende Fenster liegt
+#    (bisher: Hauptbildschirm 0..Breite – Fenster sprangen dorthin zurueck).
+# 2. Sprachwechsel (Flagge / Extras → Sprache) baut das Hauptfenster neu auf:
+#    es erscheint wieder auf dem Bildschirm, auf dem es vorher lag.
+# 3. Performance-Seite: Schalter ein → sofort "Messung startet …" (Gate
+#    antwortet direkt). Fehler in der Auswertung stehen als Zeile auf der
+#    Seite (und im Debug-Fenster). Kommt 5 s nach dem Schalten keine Antwort
+#    von Node-RED, zeigt die Seite einen Hinweis.
+V24_SCREEN = {"pos": None}
+
+
+def _v24_monitor(x, y, nearest=True):
+    """Windows: (hmonitor, x0, y0, breite, hoehe) des Arbeitsbereichs am Punkt x, y – sonst None."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _MI(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                        ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+        u = ctypes.windll.user32
+        u.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+        u.MonitorFromPoint.restype = ctypes.c_void_p
+        u.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.POINTER(_MI)]
+        u.GetMonitorInfoW.restype = wintypes.BOOL
+        h = u.MonitorFromPoint(wintypes.POINT(int(x), int(y)), 2 if nearest else 0)
+        if not h:
+            return None
+        mi = _MI()
+        mi.cbSize = ctypes.sizeof(_MI)
+        if not u.GetMonitorInfoW(h, ctypes.byref(mi)):
+            return None
+        r = mi.rcWork
+        return (h, r.left, r.top, r.right - r.left, r.bottom - r.top)
+    except Exception:
+        _log_exc()
+        return None
+
+
+def v24_area(w=None, x=None, y=None):
+    """Arbeitsbereich (x0, y0, breite, hoehe) des Bildschirms, auf dem das Fenster von w liegt
+    (bzw. der Punkt x, y). Unsichtbares Fenster: Bildschirm des Hauptfensters. Ohne Windows:
+    Hauptbildschirm wie bisher."""
+    try:
+        if x is None and w is not None:
+            for t in (w.winfo_toplevel(), w._root()):
+                if t.winfo_viewable() and t.winfo_width() > 1:
+                    x = t.winfo_rootx() + t.winfo_width() // 2
+                    y = t.winfo_rooty() + t.winfo_height() // 2
+                    break
+        if x is not None:
+            m = _v24_monitor(x, y)
+            if m:
+                return m[1:]
+    except Exception:
+        _log_exc()
+    try:
+        import tkinter as _tk
+        ref = w if w is not None else _tk._default_root
+        return 0, 0, ref.winfo_screenwidth(), ref.winfo_screenheight()
+    except Exception:
+        return 0, 0, 1920, 1080
+
+
+def _v24_remember_pos(root):
+    """Position des Hauptfensters merken (fuer den Neuaufbau beim Sprachwechsel)."""
+    try:
+        if root.winfo_viewable() and root.winfo_width() > 1:
+            V24_SCREEN["pos"] = (root.winfo_rootx() + root.winfo_width() // 2,
+                                 root.winfo_rooty() + root.winfo_height() // 2)
+    except Exception:
+        _log_exc()
+
+
+_v24_gui_hook_prev = _v512_gui_hook
+
+
+def _v24_gui_hook(root):
+    """Neues Hauptfenster (Start oder Sprachwechsel) auf den zuletzt benutzten Bildschirm,
+    danach wie bisher maximieren."""
+    pos = V24_SCREEN.get("pos")
+    m = _v24_monitor(pos[0], pos[1], nearest=False) if pos else None
+    if m:
+        try:
+            w, h = min(1400, m[3] - 40), min(860, m[4] - 40)
+            root.geometry("%dx%d+%d+%d" % (w, h, m[1] + (m[3] - w) // 2, m[2] + (m[4] - h) // 2))
+            root.update_idletasks()
+        except Exception:
+            _log_exc()
+    _v24_gui_hook_prev(root)
+    root.bind("<Configure>", lambda e: _v24_remember_pos(root) if e.widget is root else None, add="+")
+
+
+_v512_gui_hook = _v24_gui_hook
+
+
+# ---- Performance-Seite ---------------------------------------------------------------------------
+V18_PERF_TX["de"].update({"start": "Messung startet …",
+                          "noAnswer": "Keine Antwort von Node-RED. Im Node-RED-Editor im Flow „Performance“ den "
+                                      "Status der Knoten „Schalter Performance-Test“ und „Performance-Gate“ "
+                                      "prüfen (Debug-Fenster: Fehlermeldungen)."})
+V18_PERF_TX["en"].update({"start": "Measurement starting …",
+                          "noAnswer": "No answer from Node-RED. In the Node-RED editor, flow \"Performance\", check "
+                                      "the status of the nodes \"performance test switch\" and \"performance gate\" "
+                                      "(debug window: error messages)."})
+
+_V24_GATE_OLD = "return [{ payload: Date.now(), reset: r }, { payload: Date.now(), reset: r }, null];"
+_V24_GATE_NEW = ("// switch just turned on: answer the dashboard at once\n"
+                 "const hello = msg.force ? { payload: { enabled: true, tx: TX, state: '', stateText: TX.start, "
+                 "rows: [], time: new Date().toLocaleTimeString() } } : null;\n"
+                 "return [{ payload: Date.now(), reset: r }, { payload: Date.now(), reset: r }, hello];")
+_V24_EVAL_A = "setTimeout(() => {\n"
+_V24_EVAL_B = "    node.send(msg);\n}, 0);"
+_V24_EVAL_B_NEW = ("    node.send(msg);\n"
+                   "} catch (e) {\n"
+                   "    // error in the evaluation: show it on the page instead of staying silent\n"
+                   "    node.error('performance evaluation: ' + (e && e.message || e), msg);\n"
+                   "    node.status({ fill: 'red', shape: 'ring', text: String(e && e.message || e).slice(0, 60) });\n"
+                   "    msg.payload = { enabled: true, state: 'bad', stateText: TX.bad, tx: TX, time: new Date().toLocaleTimeString(),\n"
+                   "                    rows: [{ group: 'Node-RED', name: TX.errors, value: String(e && e.message || e), state: 'bad', hint: '' }] };\n"
+                   "    node.send(msg);\n"
+                   "} }, 0);")
+_V24_TPL_HEAD_OLD = ''' </header>
+ <div v-if="!on" class="al15-pempty">{{tx.offText}}</div>'''
+_V24_TPL_HEAD_NEW = ''' </header>
+ <div v-if="noAnswer" class="al15-pempty al15-pnoans">{{tx.noAnswer}}</div>
+ <div v-if="!on" class="al15-pempty">{{tx.offText}}</div>'''
+_V24_TPL_JS_OLD = '''  methods: {
+    toggle(v) { this.send({ payload: { enable: !!v } }); }
+  }'''
+_V24_TPL_JS_NEW = '''  data() { return { noAnswer: false, waitT: null }; },
+  watch: {
+    p() { this.noAnswer = false; if (this.waitT) { clearTimeout(this.waitT); this.waitT = null; } }
+  },
+  methods: {
+    toggle(v) {
+      if (this.waitT) { clearTimeout(this.waitT); }
+      this.noAnswer = false;
+      this.waitT = setTimeout(() => { this.waitT = null; this.noAnswer = true; }, 5000);
+      this.send({ payload: { enable: !!v } });
+    }
+  },
+  unmounted() { if (this.waitT) { clearTimeout(this.waitT); } }'''
+_V24_TPL_CSS = ".al15-pnoans{border-color:#ffb300;color:#ffd57a;margin-bottom:10px}\n</style>"
+
+
+def _v18_add_perf__v24(_next, proj):
+    tab = _next(proj)
+    if tab is None:
+        return tab
+    gate = next(n for n in tab.nodes if n.get("type") == "function" and "performance test gate" in n.get("func", ""))
+    ev = next(n for n in tab.nodes if n.get("type") == "function" and "performance evaluation" in n.get("func", ""))
+    tpl = next(n for n in tab.nodes if n.get("type") == "ui-template")
+    for node, key, pairs in ((gate, "func", [(_V24_GATE_OLD, _V24_GATE_NEW)]),
+                             (ev, "func", [(_V24_EVAL_A, "setTimeout(() => { try {\n"), (_V24_EVAL_B, _V24_EVAL_B_NEW)]),
+                             (tpl, "format", [(_V24_TPL_HEAD_OLD, _V24_TPL_HEAD_NEW), (_V24_TPL_JS_OLD, _V24_TPL_JS_NEW),
+                                              ("</style>", _V24_TPL_CSS)])):
+        txt = node[key]
+        for old, new in pairs:
+            if txt.count(old) != 1:
+                raise ValueError("2.4 Performance: Stelle nicht gefunden in %s: %r" % (node.get("name"), old[:50]))
+            txt = txt.replace(old, new)
+        node[key] = txt
+    return tab
+
+
+v18_add_perf = compose_layers(v18_add_perf_base, [_v18_add_perf__v192, _v18_add_perf__v24], 'v18_add_perf')
+
+
+def _selftest_v24_screen():
+    import subprocess, shutil, tkinter as tk
+    # Bildschirm-Arbeitsbereich: Punkt in der Mitte des Hauptbildschirms
+    x0, y0, w, h = v24_area(None, 50, 50)
+    assert w > 200 and h > 200, (x0, y0, w, h)
+    if os.name == "nt":
+        assert _v24_monitor(-99999, -99999, nearest=False) is None
+    assert _v512_gui_hook is _v24_gui_hook and _v24_gui_hook_prev.__name__ == "_v512_gui_hook"
+    import inspect
+    for fn in (_v512_center, handbook_window_base, _v1123_tip_open, v1222_wizard):
+        src = inspect.getsource(fn)
+        assert "v24_area(" in src and "winfo_screenwidth" not in src, fn.__name__
+    # Performance: Gate antwortet sofort, Fehler in der Auswertung erscheinen auf der Seite
+    keep = json.loads(json.dumps(V55_UI["dash"]))
+    keep_derive = V1222_UI.get("derive")
+    try:
+        V55_UI["dash"]["on"] = True
+        V55_UI["dash"]["pages"].update({"system": True, "perf": True})
+        V1222_UI["derive"] = True                  # wie aus der Oberfläche: mit Dashboard-Lastsenkung (1.12.25)
+        pr = build_project("localhost", [], root_name="AL15", watchdog_ports=range(1, 9), dashboard=True)
+    finally:
+        V55_UI["dash"].clear()
+        V55_UI["dash"].update(keep)
+        V1222_UI["derive"] = keep_derive
+    perf = next(t for t in pr.tabs if t.key == "v18_perf")
+    gate = next(n for n in perf.nodes if n.get("type") == "function" and "performance test gate" in n.get("func", ""))
+    # Gate (3 Ausgänge) darf nicht umhüllt sein – sonst liefert es immer null (Fehler auf dem AL15)
+    ev = next(n for n in perf.nodes if n.get("type") == "function" and "performance evaluation" in n.get("func", ""))
+    assert getattr(pr, "_v1225_wrapped", 0) > 0 and V1225_MARK not in gate["func"] + ev["func"], pr._v1225_wrapped
+    tpl = next(n for n in perf.nodes if n.get("type") == "ui-template")
+    assert "noAnswer" in tpl["format"] and "watch:" in tpl["format"] and "al15-pnoans" in tpl["format"]
+    body = tpl["format"].split("<script>")[0]
+    assert body.count("<div") == body.count("</div>")
+    if shutil.which("node"):
+        js = ("const G={AL15:{sys:{enabled:true}}};const global={get:k=>G[k],set:(k,v)=>G[k]=v};const out=[];"
+              "const mk=()=>({status(){},error(e){out.push('ERR '+e)},send(m){out.push(m.payload)}});"
+              "const ctx={get(){},set(){}};\n"
+              "const gate=m=>(function(msg,node,context){%s})(m,mk(),ctx);\n"
+              "const ev=m=>(function(msg,node,context){%s})(m,mk(),ctx);\n"
+              "const g=gate({force:true,reset:true});out.push(g[2].payload.enabled,g[2].payload.stateText,!!g[0],!!g[1]);\n"
+              "out.push(gate({payload:1})[2]);\n"
+              "G.AL15.poll={r100:null};ev({payload:1});\n"
+              "setTimeout(()=>console.log(JSON.stringify(out)),50);" % (gate["func"], ev["func"]))
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        got = json.loads(r.stdout.strip().splitlines()[-1])
+        assert got[:5] == [True, V18_PERF_TX["de"]["start"], True, True, None], got
+        assert any(isinstance(x, str) and x.startswith("ERR performance evaluation") for x in got), got
+        pl = [x for x in got if isinstance(x, dict)][-1]
+        assert pl["enabled"] is True and pl["state"] == "bad" and pl["rows"][0]["state"] == "bad", pl
+        print("  2.4 Performance  : Schalter antwortet sofort, Fehler der Auswertung auf der Seite (node ok)")
+    print("  2.4 Bildschirm   : Arbeitsbereich %dx%d, Dialoge/Wizard/Handbuch/Tooltips am Bildschirm des Fensters"
+          % (w, h))
+
+
+SELFTEST_STAGES.append(_selftest_v24_screen)
+
+
+
+handbook_changes("2.4", """
+- Reiter ①: alles, was in der Werteliste gelesen wird (Haken „Lesen“ oder „auto“), kommt im Takt aus ① mit einem gemeinsamen getdatamulti und steht in global.AL15.Port<n>.in – jetzt auch Geräte- und Portwerte wie Status, Diagnose, Hersteller, Produktname, Port-Modus und Parameter. Bisher wurden diese nur im Parameter-Flow gelesen und standen in Port<n>.par
+- Ein getdatamulti je Takt: Digital I/O und die zyklisch gelesenen pdout-Istwerte senden keine eigenen Abfragen mehr, sondern hängen an derselben Poll-Klasse. Getrennt bleibt nur der Watchdog (Status aller Ports)
+- Berechnungen, Logik, Dashboard, Aufzeichnung, moneo und OPC UA verwenden für diese Werte Port<n>.in. Parameter, die Logik, In to Out oder Stufenschalter schreiben, bleiben Parameter (Port<n>.par, Rücklesen nach dem Schreiben)
+- Reiter ② (Parameter, Port<n>.par): nur noch auf Anforderung lesen oder schreiben – Knopf, Parameterseite, nach dem Schreiben. Kein automatisches Lesen mehr je Bereitschaft des Ports
+- Rohdaten-Modus: ist der HEX-Wert pdin selbst angehakt, steht er jetzt ebenfalls in Port<n>.in (bisher nach dem Entschlüsseln verworfen)
+- Auf AL15 übertragen: fehlt Dashboard 2.0 (oder OPC UA) in Node-RED auf dem AL15, installiert der Builder die Offline-Palette (tgz) vor dem Übertragen über die Admin-Schnittstelle – mit Rückfrage, Prüfung von Paketname und Prüfsumme, Anzeige „hochladen … %“, „installiert … m:ss“ und Fortschrittsbalken (dauert ca. 3 min). Gesucht wird neben dem Programm, in Downloads und im zuletzt gewählten Ordner. Das Release-ZIP bringt die Palette für Dashboard 2.0 im Ordner Paletten mit
+- Editor/Dashboard im Browser öffnen: Hostname des AL15 wird jetzt gefunden – gelesen aus network/br0/hostname (bisher der leere Feldbus-Hostname, dann blieb es bei der IP); geöffnet wird über <Name>.local, z. B. https://ifm-AL1591-000253600146.local:1880
+- Wizard: Fenster breiter (1480 Pixel, höchstens 92 % des Bildschirms), Schritt 3 heißt „Werte (zyklisch)“
+- Mehrere Bildschirme: Dialoge, Wizard, Handbuch, Hinweise und Tooltips öffnen auf dem Bildschirm, auf dem das Programm liegt (bisher immer auf dem Hauptbildschirm). Nach dem Sprachwechsel erscheint das Fenster wieder auf demselben Bildschirm
+- Performance-Seite: der Schalter „Performance testen“ antwortet sofort („Messung startet …“). Ein Fehler in der Auswertung steht als rote Zeile auf der Seite; kommt 5 s nach dem Schalten keine Antwort von Node-RED, zeigt die Seite, welche Knoten im Editor zu prüfen sind
+- Behoben: Performance-Seite blieb stumm – die Dashboard-Lastsenkung (nur bei Änderung senden) hüllte auch das Performance-Gate mit drei Ausgängen ein; das Gate lieferte dadurch nie etwas. Functions mit mehreren Ausgängen oder eigenem node.send bleiben jetzt ohne Hülle
+- Änderungsliste 2.3: genaue Zahlen (134 Tooltips, 41 Spaltenköpfe)
+""", """
+- Tab ①: everything read in the value list ("Read" checked or "auto") is read at the rate of ① with one common getdatamulti and is available in global.AL15.Port<n>.in – now also device and port values such as status, diagnosis, vendor, product name, port mode and parameters. Previously these were only read in the parameter flow and were in Port<n>.par
+- One getdatamulti per rate: digital I/O and the cyclically read pdout actual values no longer send their own requests but are attached to the same poll class. Only the watchdog (status of all ports) stays separate
+- Calculations, logic, dashboard, recording, moneo and OPC UA use Port<n>.in for these values. Parameters written by logic, In to Out or level switches stay parameters (Port<n>.par, read-back after writing)
+- Tab ② (parameters, Port<n>.par): read or write only on request – button, parameter page, after writing. No more automatic reading per ready phase of the port
+- Raw data mode: if the HEX value pdin itself is checked, it is now also available in Port<n>.in (previously discarded after decoding)
+- Transfer to AL15: if Dashboard 2.0 (or OPC UA) is missing in Node-RED on the AL15, the builder installs the offline palette (tgz) via the admin interface before the transfer – with confirmation, check of package name and checksum, display "uploading … %", "installing … m:ss" and a progress bar (takes about 3 min). It is searched next to the program, in Downloads and in the folder chosen last. The release ZIP includes the palette for Dashboard 2.0 in the folder Paletten
+- Open editor/dashboard in the browser: the host name of the AL15 is now found – read from network/br0/hostname (previously the empty fieldbus host name, so the IP was used); opened via <name>.local, e.g. https://ifm-AL1591-000253600146.local:1880
+- Wizard: wider window (1480 pixels, at most 92 % of the screen), step 3 is called "Values (cyclic)"
+- Several screens: dialogs, wizard, manual, notes and tooltips open on the screen the program is on (previously always on the primary screen). After a language change the window appears on the same screen again
+- Performance page: the switch "Test performance" answers at once ("Measurement starting …"). An error in the evaluation is shown as a red line on the page; if Node-RED does not answer within 5 s after switching, the page shows which nodes to check in the editor
+- Fixed: performance page stayed silent – the dashboard load reduction (send only on change) also wrapped the performance gate with three outputs, so the gate never sent anything. Functions with several outputs or their own node.send are no longer wrapped
+- Change list 2.3: exact numbers (134 tooltips, 41 column headers)
+""")
 
 if __name__ == "__main__":
     try:

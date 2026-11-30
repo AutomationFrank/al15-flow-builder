@@ -1,7 +1,10 @@
 """Release bauen: Handbuch-PDFs (DE/EN), EXE (PyInstaller, eine Datei, ohne Konsole) und ZIP.
 
 Aufruf aus dem Repository-Ordner:  python tools/make_release.py
-Ergebnis:  dist/AL15-Flow-Builder-v<Version>.zip  (EXE, Handbuch DE/EN, LIESMICH.txt)
+Ergebnis:  dist/AL15-Flow-Builder-v<Version>.zip  (EXE, Handbuch DE/EN, LIESMICH.txt, Paletten/)
+
+Offline-Paletten (2.4): alle *.tgz aus paletten/ (nicht im Repository, siehe paletten/LIESMICH.md) kommen mit
+ihrer .sha256 und der Lizenz des Pakets in den Ordner Paletten/ des ZIP.
 """
 import glob
 import importlib.util
@@ -14,6 +17,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST = os.path.join(ROOT, "dist")
+PALETTES = os.path.join(ROOT, "paletten")
 BUILD = os.path.join(ROOT, "build")
 
 
@@ -60,11 +64,40 @@ def exe(script, name):
     return path
 
 
+def palettes(mod):
+    """Offline-Paletten prüfen: Paketname bekannt, Prüfsumme stimmt (falls .sha256 daneben)."""
+    import tarfile
+    known = dict((p[1], p[2]) for p in mod.V24_PALS)
+    out = []
+    for f in sorted(glob.glob(os.path.join(PALETTES, "*.tgz"))):
+        info = mod.v24_pal_info(f)
+        if info["name"] not in known:
+            sys.exit("Unbekannte Palette %s: %s" % (os.path.basename(f), info["name"]))
+        if info["sha_ok"] is False:
+            sys.exit("Prüfsumme stimmt nicht: %s" % f)
+        lic = None
+        with tarfile.open(f, "r:gz") as tf:
+            for m in tf:
+                if m.isfile() and m.name.lstrip("./") in ("package/LICENSE", "package/LICENSE.md", "package/LICENSE.txt"):
+                    lic = tf.extractfile(m).read()
+                    break
+        if not lic:
+            sys.exit("Keine Lizenzdatei in %s" % f)
+        out.append((f, info, lic))
+        print("Palette: %s %s (%s, %.1f MB, sha256 %s)" % (info["name"], info["version"], known[info["name"]],
+                                                           info["size"] / 1048576.0,
+                                                           "geprüft" if info["sha_ok"] else "ohne .sha256"))
+    if not out:
+        print("Hinweis: keine Offline-Palette in %s – ZIP ohne Ordner Paletten/" % PALETTES)
+    return out
+
+
 def main():
     script = main_script()
     mod = load(script)
     os.makedirs(DIST, exist_ok=True)
     name = os.path.splitext(os.path.basename(script))[0]
+    pals = palettes(mod)                           # 2.4: vor dem langen Bauen prüfen
     pdfs = manuals(mod, DIST)
     exe_path = exe(script, name)
     with open(os.path.join(ROOT, "release", "LIESMICH.txt"), encoding="utf-8") as fh:
@@ -76,6 +109,11 @@ def main():
         for f in pdfs.values():
             z.write(os.path.join(DIST, f), f)
         z.writestr("LIESMICH.txt", "﻿" + readme.replace("\n", "\r\n"))
+        for f, info, lic in pals:                  # tgz ist schon gepackt: nur speichern
+            base = os.path.basename(f)
+            z.write(f, "Paletten/" + base, compress_type=zipfile.ZIP_STORED)
+            z.writestr("Paletten/%s.sha256" % base, "%s  %s\n" % (info["sha256"], base))
+            z.writestr("Paletten/%s-LICENSE.txt" % base[:-4], lic)
     print("ZIP:", zpath)
 
 
